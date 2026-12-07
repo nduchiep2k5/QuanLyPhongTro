@@ -2,6 +2,14 @@ package com.quanlyphongtro;
 
 import static org.assertj.core.api.Assertions.*;
 
+import com.quanlyphongtro.dto.Forms;
+import com.quanlyphongtro.entity.BillingStatement;
+import com.quanlyphongtro.entity.PaymentReminder;
+import com.quanlyphongtro.enums.PaymentReminderEmailStatus;
+import com.quanlyphongtro.enums.PaymentReminderMilestone;
+import com.quanlyphongtro.repository.PaymentReminderRepository;
+import com.quanlyphongtro.service.RentalService;
+import java.time.YearMonth;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -10,6 +18,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 /** Opt-in native PostgreSQL checks; run only with -Dintegration.profile=postgres-test. */
 class PostgresConstraintsIT extends ApplicationFlowTest {
   @Autowired JdbcTemplate jdbc;
+  @Autowired PaymentReminderRepository paymentReminders;
 
   @BeforeAll
   static void requirePostgres() {
@@ -55,5 +64,42 @@ class PostgresConstraintsIT extends ApplicationFlowTest {
                         + " values(now(),now(),?,'constraint-test-'||gen_random_uuid()||'.png',1,true)",
                     roomId))
         .isInstanceOf(DataIntegrityViolationException.class);
+  }
+
+  @Test
+  void postgresEnforcesOneReminderPerStatementAndMilestone() {
+    var request = new Forms.Request();
+    request.setRequestedMoveIn(RentalService.today());
+    request.setMessage("Kiểm tra ràng buộc nhắc thanh toán");
+    rentals.send(roomId, tenant.getId(), request);
+    Long requestId = rentals.requests(tenant.getId(), false).getFirst().id();
+    rentals.decide(requestId, owner.getId(), true, "");
+    Long tenancyId = tenancies.findByRequestId(requestId).orElseThrow().getId();
+    rentals.tenancy(tenancyId, owner.getId(), "receive", RentalService.today(), "", false);
+    var form = new Forms.BillingDraft();
+    form.setPeriod(YearMonth.from(RentalService.today()).toString());
+    form.setElectricityStart(java.math.BigDecimal.ZERO);
+    form.setElectricityEnd(java.math.BigDecimal.ZERO);
+    form.setWaterStart(java.math.BigDecimal.ZERO);
+    form.setWaterEnd(java.math.BigDecimal.ZERO);
+    form.setWaterPersonCount(1);
+    Long statementId = billing.createDraft(
+        tenancyId, owner.getId(), form);
+    billing.issue(statementId, owner.getId());
+    var statement = billingStatements.findById(statementId).orElseThrow();
+    var first = reminder(statement);
+    paymentReminders.saveAndFlush(first);
+
+    assertThatThrownBy(() -> paymentReminders.saveAndFlush(reminder(statement)))
+        .isInstanceOf(DataIntegrityViolationException.class);
+  }
+
+  private PaymentReminder reminder(BillingStatement statement) {
+    var reminder = new PaymentReminder();
+    reminder.setBillingStatement(statement);
+    reminder.setTenant(tenant);
+    reminder.setMilestone(PaymentReminderMilestone.BEFORE_DUE);
+    reminder.setEmailStatus(PaymentReminderEmailStatus.NOT_CONFIGURED);
+    return reminder;
   }
 }

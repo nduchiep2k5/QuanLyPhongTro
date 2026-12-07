@@ -11,6 +11,7 @@ import com.quanlyphongtro.enums.WaterBillingMethod;
 import com.quanlyphongtro.exception.BusinessException;
 import com.quanlyphongtro.repository.BillingStatementRepository;
 import com.quanlyphongtro.repository.ListingRepository;
+import com.quanlyphongtro.repository.RoomRepository;
 import com.quanlyphongtro.repository.TenancyRepository;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -32,11 +33,14 @@ public class BillingService {
 
   private final TenancyRepository tenancies;
   private final ListingRepository listings;
+  private final RoomRepository rooms;
   private final BillingStatementRepository statements;
   private final AccessService access;
 
   public record ActiveTenancyView(
       Long id, String title, String tenantName, String address, BigDecimal rent, String waterMethod) {}
+
+  public record BillingRoomView(Long id, String label) {}
 
   public record MoneyBreakdown(
       BigDecimal rentUnitPrice,
@@ -105,11 +109,32 @@ public class BillingService {
   }
 
   @Transactional(readOnly = true)
-  public List<StatementView> ownerStatements(Long ownerId) {
+  public List<StatementView> ownerStatements(
+      Long ownerId, Long roomId, String period, String status) {
     access.role(ownerId, Role.LANDLORD);
+    if (roomId != null) {
+      var room = rooms.findById(roomId).orElseThrow(AccessService::missing);
+      access.owner(room, ownerId);
+    }
+    YearMonth selectedPeriod = parseOptionalPeriod(period);
+    if (status != null && !status.isBlank()
+        && !List.of("DRAFT", "PAID", "UNPAID", "OVERDUE").contains(status))
+      throw new BusinessException("Trạng thái lọc bảng kê không hợp lệ.");
     return statements.findByTenancyRoomLandlordIdOrderByPeriodStartDescCreatedAtDesc(ownerId)
         .stream()
+        .filter(s -> roomId == null || s.getTenancy().getRoom().getId().equals(roomId))
+        .filter(s -> selectedPeriod == null || YearMonth.from(s.getPeriodStart()).equals(selectedPeriod))
+        .filter(s -> status == null || status.isBlank()
+            || paymentStatus(s, RentalService.today()).equals(status))
         .map(s -> toView(s, true))
+        .toList();
+  }
+
+  @Transactional(readOnly = true)
+  public List<BillingRoomView> billingRooms(Long ownerId) {
+    access.role(ownerId, Role.LANDLORD);
+    return rooms.findByLandlordIdOrderByCreatedAtDesc(ownerId).stream()
+        .map(room -> new BillingRoomView(room.getId(), room.getCode() + " · " + room.getAddressLine()))
         .toList();
   }
 
@@ -312,6 +337,15 @@ public class BillingService {
     if (statement.getStatus() == BillingStatementStatus.DRAFT) return "DRAFT";
     if (statement.getPaidAt() != null) return "PAID";
     return statement.getDueDate().isBefore(today) ? "OVERDUE" : "UNPAID";
+  }
+
+  private YearMonth parseOptionalPeriod(String period) {
+    if (period == null || period.isBlank()) return null;
+    try {
+      return YearMonth.parse(period);
+    } catch (DateTimeParseException e) {
+      throw new BusinessException("Kỳ lọc phải có định dạng tháng-năm hợp lệ.");
+    }
   }
 
   private void requireActiveOwner(Tenancy tenancy, Long ownerId) {

@@ -57,6 +57,9 @@ class ApplicationFlowTest {
   @Autowired RoomQueryService query;
   @Autowired RentalContractService contractService;
   @Autowired BillingService billing;
+  @Autowired BillingStatementRepository billingStatements;
+  @Autowired PaymentReminderRepository paymentReminders;
+  @Autowired PaymentReminderJob paymentReminderJob;
   @Autowired RentalService rentals;
   @Autowired TenantService tenants;
   @Autowired AdminService adminService;
@@ -601,6 +604,13 @@ class ApplicationFlowTest {
     billing.issue(statementId, owner.getId());
     var overdue = billing.view(statementId, owner.getId(), Role.LANDLORD);
     assertThat(overdue.status()).isEqualTo("OVERDUE");
+    assertThat(billing.ownerStatements(owner.getId(), roomId, period.toString(), "OVERDUE"))
+        .hasSize(1);
+    assertThat(billing.ownerStatements(owner.getId(), roomId, period.toString(), "UNPAID"))
+        .isEmpty();
+    assertThatThrownBy(() -> billing.ownerStatements(
+        otherOwner.getId(), roomId, period.toString(), "OVERDUE"))
+        .isInstanceOf(BusinessException.class);
     assertThat(billing.tenantStatements(tenant.getId())).hasSize(1);
     assertThatThrownBy(() -> billing.view(statementId, otherTenant.getId(), Role.TENANT))
         .isInstanceOf(BusinessException.class);
@@ -621,6 +631,10 @@ class ApplicationFlowTest {
     assertThat(paid.receivedBy()).isEqualTo(owner.getFullName());
     assertThat(paid.paidAt()).isNotNull();
     assertThat(billing.tenantStatements(tenant.getId()).get(0).status()).isEqualTo("PAID");
+    assertThat(billing.ownerStatements(owner.getId(), roomId, period.toString(), "PAID"))
+        .hasSize(1);
+    assertThat(billing.ownerStatements(owner.getId(), roomId, period.toString(), "OVERDUE"))
+        .isEmpty();
     assertThatThrownBy(() -> billing.confirmCashPayment(
         statementId, owner.getId(), receivedAt.plusMinutes(1), overdue.totalAmount()))
         .isInstanceOf(BusinessException.class);
@@ -633,10 +647,30 @@ class ApplicationFlowTest {
         tenancyId, owner.getId(), billingDraft(YearMonth.from(RentalService.today()),
             "0", "4", "0", "2", 1));
     billing.issue(statementId, owner.getId());
+    var statement = billingStatements.findById(statementId).orElseThrow();
+    LocalDate dueDate = statement.getDueDate();
+    paymentReminderJob.runForDate(dueDate.minusDays(3));
     mvc.perform(get("/landlord/billing").with(user(owner.getEmail()).roles("LANDLORD")))
+        .andExpect(status().isOk());
+    mvc.perform(get("/landlord/billing")
+            .param("roomId", roomId.toString())
+            .param("period", YearMonth.from(statement.getPeriodStart()).toString())
+            .param("status", "UNPAID")
+            .with(user(owner.getEmail()).roles("LANDLORD")))
         .andExpect(status().isOk());
     mvc.perform(get("/tenant/billing").with(user(tenant.getEmail()).roles("TENANT")))
         .andExpect(status().isOk());
+    mvc.perform(get("/tenant/notifications").with(user(tenant.getEmail()).roles("TENANT")))
+        .andExpect(status().isOk())
+        .andExpect(content().string(org.hamcrest.Matchers.containsString("sắp đến hạn")));
+    assertThat(paymentReminders.findByTenantIdOrderByCreatedAtDesc(tenant.getId())).hasSize(1);
+    assertThat(paymentReminders.findByTenantIdOrderByCreatedAtDesc(otherTenant.getId())).isEmpty();
+    mvc.perform(get("/tenant/notifications").with(user(owner.getEmail()).roles("LANDLORD")))
+        .andExpect(status().isForbidden());
+    mvc.perform(get("/landlord/billing")
+            .param("roomId", roomId.toString())
+            .with(user(otherOwner.getEmail()).roles("LANDLORD")))
+        .andExpect(status().isForbidden());
     mvc.perform(get("/landlord/billing/" + statementId)
             .with(user(owner.getEmail()).roles("LANDLORD")))
         .andExpect(status().isOk());

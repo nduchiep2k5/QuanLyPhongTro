@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head}"></head>
+<body>
+<header th:replace="~{fragments/layout :: header}"></header>
+<main class="container">
+  <div class="page-heading">
+    <p class="eyebrow">HỒ SƠ CỦA TÔI</p>
+    <h1>Thông báo thanh toán</h1>
+    <p class="muted">Nhắc hạn thanh toán được lưu tại đây; email được gửi khi SMTP đã bật.</p>
+  </div>
+  <div class="empty" th:if="${notifications.isEmpty()}">Bạn chưa có thông báo thanh toán.</div>
+  <article class="panel" th:each="n : ${notifications}">
+    <div class="section-heading">
+      <h2 th:text="${n.title + ' · ' + n.period}"></h2>
+      <span class="badge" th:text="${@labels.get(n.milestone.name())}"></span>
+    </div>
+    <p class="muted" th:text="${n.address}"></p>
+    <p th:text="${n.message}"></p>
+    <p class="muted" th:text="${'Email: ' + @labels.get(n.emailStatus.name()) + ' · Số lần thử: ' + n.emailAttempts}"></p>
+    <a class="button secondary" th:href="@{/tenant/billing/{id}(id=${n.statementId})}">Mở bảng kê</a>
+  </article>
+</main>
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+<script th:src="@{/js/app.js}" defer></script>
+</body>
+</html>

@@ -99,7 +99,13 @@ Chủ trọ mở **Bảng kê tiền thuê** để tạo bản nháp cho hồ s�
 
 Lúc phát hành, ứng dụng chụp đơn giá, tiền phòng, điện, nước, phí dịch vụ và tổng tiền vào bảng kê. Bảng kê đã phát hành không thể sửa. Hạn thanh toán mặc định là ngày 5 tháng kế tiếp kỳ thu; trạng thái chưa thanh toán/quá hạn được suy ra từ hạn này, trạng thái đã thanh toán từ xác nhận thu. Chủ có thể ghi nhận tiền mặt khi đã thu đủ, kèm thời gian, số tiền và tài khoản xác nhận; xác nhận lần hai bị từ chối. Đây là chứng từ nội bộ, **không phải hóa đơn VAT**.
 
+Chủ trọ lọc danh sách theo phòng, kỳ tháng và trạng thái đã thanh toán/chưa thanh toán/quá hạn. Hệ thống tạo thông báo trong tài khoản người thuê trước hạn theo số ngày cấu hình, đúng ngày đến hạn và sau hạn. Mỗi hóa đơn chỉ có một thông báo cho từng mốc; hóa đơn đã thanh toán không được nhắc tiếp. Lịch chạy mặc định lúc 09:00 mỗi ngày theo múi giờ `Asia/Ho_Chi_Minh`. Đặt `PAYMENT_REMINDER_BEFORE_DAYS` (mặc định `3`, từ `1` đến `365`) để chọn số ngày nhắc trước hạn; có thể đổi lịch bằng `PAYMENT_REMINDERS_CRON`.
+
+Email nhắc thanh toán dùng cùng cấu hình mail ở mục **Khôi phục mật khẩu**: đặt `MAIL_MODE=smtp` và cấu hình `MAIL_FROM`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_AUTH`, `SMTP_TLS`. Khi SMTP tắt hoặc gửi lỗi, thông báo trong tài khoản vẫn được lưu. Lỗi được ghi trên thông báo và lần gửi sẽ được thử lại ở lượt chạy sau; một lượt chạy lặp trong cùng ngày không lặp lần thử đó. SMTP không được gọi trong profile demo/test dùng `MAIL_MODE=local`.
+
 Migration `V4__monthly_billing_statements.sql` thêm bảng kê, ràng buộc duy nhất theo hồ sơ/kỳ tháng và kiểm tra chỉ số, snapshot, khoản thu. `V5__billing_rate_snapshots.sql` bổ sung snapshot đơn giá tháng cho tiền phòng và phí dịch vụ; các bảng kê đã phát hành trước V5 được backfill từ số tiền đã lưu. Người thuê chỉ xem được bảng kê đã phát hành thuộc hồ sơ của mình; chủ trọ chỉ thao tác với phòng do mình sở hữu.
+
+Migration `V6__payment_reminders.sql` tạo thông báo thanh toán, khóa duy nhất theo bảng kê/mốc và trạng thái thử gửi email.
 
 ### Hợp đồng xác nhận trong ứng dụng
 

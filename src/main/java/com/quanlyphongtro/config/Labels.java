@@ -31,6 +31,11 @@ public class Labels {
           Map.entry("UNPAID", "Chưa thanh toán"),
           Map.entry("PAID", "Đã thanh toán"),
           Map.entry("OVERDUE", "Quá hạn"),
+          Map.entry("BEFORE_DUE", "Sắp đến hạn"),
+          Map.entry("DUE_TODAY", "Đến hạn hôm nay"),
+          Map.entry("NOT_CONFIGURED", "Chưa bật SMTP"),
+          Map.entry("SENT", "Đã gửi email"),
+          Map.entry("FAILED", "Email lỗi, sẽ thử lại"),
           Map.entry("VISIBLE", "Đang hiển thị"),
           Map.entry("HIDDEN", "Đã ẩn"),
           Map.entry("DELETED", "Đã xóa"));

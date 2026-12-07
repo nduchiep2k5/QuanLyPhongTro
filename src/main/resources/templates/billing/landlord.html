@@ -36,7 +36,27 @@
     </form>
   </article>
 
-  <h2>Bảng kê đã tạo</h2>
+  <h2>Bảng kê theo phòng và kỳ</h2>
+  <form class="grid" method="get" th:action="@{/landlord/billing}">
+    <label>Phòng
+      <select name="roomId">
+        <option value="">Tất cả phòng</option>
+        <option th:each="room : ${billingRooms}" th:value="${room.id}" th:text="${room.label}"
+                th:selected="${roomIdFilter != null and roomIdFilter == room.id}"></option>
+      </select>
+    </label>
+    <label>Kỳ tháng<input type="month" name="period" th:value="${periodFilter}"></label>
+    <label>Trạng thái
+      <select name="status">
+        <option value="" th:selected="${statusFilter == null or statusFilter == ''}">Tất cả</option>
+        <option value="PAID" th:selected="${statusFilter == 'PAID'}">Đã thanh toán</option>
+        <option value="UNPAID" th:selected="${statusFilter == 'UNPAID'}">Chưa thanh toán</option>
+        <option value="OVERDUE" th:selected="${statusFilter == 'OVERDUE'}">Quá hạn</option>
+        <option value="DRAFT" th:selected="${statusFilter == 'DRAFT'}">Bản nháp</option>
+      </select>
+    </label>
+    <div class="actions"><button>Lọc bảng kê</button><a class="button secondary" th:href="@{/landlord/billing}">Xóa lọc</a></div>
+  </form>
   <div class="empty" th:if="${statements.isEmpty()}">Chưa có bảng kê.</div>
   <article class="panel" th:each="s : ${statements}">
     <div class="section-heading">

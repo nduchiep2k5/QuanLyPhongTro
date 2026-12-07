@@ -26,10 +26,19 @@ public class BillingController {
   private final BillingService billing;
 
   @GetMapping("/landlord/billing")
-  String landlordBilling(Authentication authentication, Model model) {
+  String landlordBilling(
+      @RequestParam(required = false) Long roomId,
+      @RequestParam(required = false) String period,
+      @RequestParam(required = false) String status,
+      Authentication authentication,
+      Model model) {
     Long actor = auth.current(authentication).getId();
     model.addAttribute("activeTenancies", billing.activeTenancies(actor));
-    model.addAttribute("statements", billing.ownerStatements(actor));
+    model.addAttribute("statements", billing.ownerStatements(actor, roomId, period, status));
+    model.addAttribute("billingRooms", billing.billingRooms(actor));
+    model.addAttribute("roomIdFilter", roomId);
+    model.addAttribute("periodFilter", period);
+    model.addAttribute("statusFilter", status);
     model.addAttribute("defaultPeriod", YearMonth.from(RentalService.today()).toString());
     return "billing/landlord";
   }
