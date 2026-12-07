@@ -1,0 +1,123 @@
+package com.quanlyphongtro.controller;
+
+import com.quanlyphongtro.dto.Forms;
+import com.quanlyphongtro.enums.Role;
+import com.quanlyphongtro.exception.BusinessException;
+import com.quanlyphongtro.service.AuthService;
+import com.quanlyphongtro.service.RentalContractService;
+import jakarta.validation.Valid;
+import java.nio.charset.StandardCharsets;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.*;
+import org.springframework.security.core.Authentication;
+import org.springframework.stereotype.Controller;
+import org.springframework.ui.Model;
+import org.springframework.validation.BindingResult;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+
+@Controller
+@RequiredArgsConstructor
+public class RentalContractController {
+  private final AuthService auth;
+  private final RentalContractService contracts;
+
+  @GetMapping("/landlord/tenancies/{id}/contract")
+  String landlordContract(@PathVariable Long id, Authentication authentication, Model model) {
+    return show(id, authentication, Role.LANDLORD, model);
+  }
+
+  @GetMapping("/tenant/tenancies/{id}/contract")
+  String tenantContract(@PathVariable Long id, Authentication authentication, Model model) {
+    return show(id, authentication, Role.TENANT, model);
+  }
+
+  @PostMapping("/landlord/tenancies/{id}/contract/draft")
+  String createDraft(@PathVariable Long id, Authentication authentication, RedirectAttributes redirect) {
+    contracts.createDraft(id, auth.current(authentication).getId());
+    redirect.addFlashAttribute("success", "Đã tạo bản nháp hợp đồng phiên bản 1.");
+    return "redirect:/landlord/tenancies/" + id + "/contract";
+  }
+
+  @PostMapping("/landlord/tenancies/{id}/contract/revisions")
+  String revision(
+      @PathVariable Long id,
+      Authentication authentication,
+      @Valid @ModelAttribute("draftForm") Forms.ContractDraft form,
+      BindingResult binding,
+      Model model,
+      RedirectAttributes redirect) {
+    if (binding.hasErrors()) {
+      var page = contracts.view(id, auth.current(authentication).getId(), Role.LANDLORD);
+      model.addAttribute("contractPage", page);
+      model.addAttribute("signatureForm", signatureForm(page));
+      model.addAttribute("ownerRoute", true);
+      return "rental/contract";
+    }
+    contracts.createRevision(id, auth.current(authentication).getId(), form.getContent());
+    redirect.addFlashAttribute("success", "Đã lưu phiên bản mới. Hai bên cần xác nhận lại phiên bản này.");
+    return "redirect:/landlord/tenancies/" + id + "/contract";
+  }
+
+  @PostMapping("/landlord/tenancies/{id}/contract/sign")
+  String landlordSign(
+      @PathVariable Long id,
+      Authentication authentication,
+      @Valid @ModelAttribute("signatureForm") Forms.ContractSignature form,
+      BindingResult binding,
+      RedirectAttributes redirect) {
+    if (binding.hasErrors()) throw new BusinessException("Nhập mật khẩu hiện tại và xác nhận đã đọc hợp đồng.");
+    contracts.sign(id, auth.current(authentication).getId(), Role.LANDLORD, form);
+    redirect.addFlashAttribute("success", "Đã lưu xác nhận của chủ trọ cho phiên bản hiện tại.");
+    return "redirect:/landlord/tenancies/" + id + "/contract";
+  }
+
+  @PostMapping("/tenant/tenancies/{id}/contract/sign")
+  String tenantSign(
+      @PathVariable Long id,
+      Authentication authentication,
+      @Valid @ModelAttribute("signatureForm") Forms.ContractSignature form,
+      BindingResult binding,
+      RedirectAttributes redirect) {
+    if (binding.hasErrors()) throw new BusinessException("Nhập mật khẩu hiện tại và xác nhận đã đọc hợp đồng.");
+    contracts.sign(id, auth.current(authentication).getId(), Role.TENANT, form);
+    redirect.addFlashAttribute("success", "Đã lưu xác nhận của người thuê cho phiên bản hiện tại.");
+    return "redirect:/tenant/tenancies/" + id + "/contract";
+  }
+
+  @GetMapping({
+    "/landlord/tenancies/{id}/contract/versions/{version}/download",
+    "/tenant/tenancies/{id}/contract/versions/{version}/download"
+  })
+  ResponseEntity<byte[]> download(
+      @PathVariable Long id,
+      @PathVariable int version,
+      Authentication authentication,
+      jakarta.servlet.http.HttpServletRequest request) {
+    Role role = request.getServletPath().startsWith("/landlord/") ? Role.LANDLORD : Role.TENANT;
+    var file = contracts.download(id, version, auth.current(authentication).getId(), role);
+    return ResponseEntity.ok()
+        .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=" + file.filename())
+        .contentType(new MediaType("text", "plain", StandardCharsets.UTF_8))
+        .body(file.content());
+  }
+
+  private String show(Long id, Authentication authentication, Role role, Model model) {
+    Long actorId = auth.current(authentication).getId();
+    var page = contracts.view(id, actorId, role);
+    model.addAttribute("contractPage", page);
+    model.addAttribute("draftForm", new Forms.ContractDraft());
+    model.addAttribute("signatureForm", signatureForm(page));
+    model.addAttribute("ownerRoute", role == Role.LANDLORD);
+    return "rental/contract";
+  }
+
+  private Forms.ContractSignature signatureForm(RentalContractService.ContractPage page) {
+    var form = new Forms.ContractSignature();
+    if (page.current() != null) {
+      form.setVersionNumber(page.current().number());
+      form.setContentSha256(page.current().contentSha256());
+    }
+    return form;
+  }
+}

@@ -142,6 +142,31 @@ public final class Forms {
 
   @Getter
   @Setter
+  public static class ContractDraft {
+    @NotBlank
+    @Size(max = 50000)
+    private String content;
+  }
+
+  @Getter
+  @Setter
+  public static class ContractSignature {
+    @Min(1)
+    private int versionNumber;
+
+    @NotBlank
+    @Pattern(regexp = "[a-f0-9]{64}")
+    private String contentSha256;
+
+    @NotBlank
+    @Size(max = 72)
+    private String currentPassword;
+
+    private boolean confirmed;
+  }
+
+  @Getter
+  @Setter
   public static class ReviewForm {
     @Min(1)
     @Max(5)

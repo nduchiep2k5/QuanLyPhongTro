@@ -29,6 +29,10 @@
 </p>
 <p th:if="${r.actualStartDate != null}" th:text="${'Ngày nhận: ' + r.actualStartDate + (r.endDate != null ? ' · Kết thúc: ' + r.endDate : '')}">
 </p>
+<div class="actions">
+<a class="button secondary" th:if="${owner}" th:href="@{/landlord/tenancies/{id}/contract(id=${r.id})}">Hợp đồng</a>
+<a class="button secondary" th:unless="${owner}" th:href="@{/tenant/tenancies/{id}/contract(id=${r.id})}">Hợp đồng</a>
+</div>
 <div class="actions" th:if="${owner and (r.status=='PENDING_MOVE_IN' or r.status=='ACTIVE')}">
 <form th:action="@{/landlord/tenancies/{id}/action(id=${r.id})}" method="post" data-confirm="Xác nhận cập nhật hồ sơ thuê này?">
 <select name="action" aria-label="Thao tác hồ sơ">
