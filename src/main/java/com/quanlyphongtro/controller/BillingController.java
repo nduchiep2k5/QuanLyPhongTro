@@ -5,6 +5,7 @@ import com.quanlyphongtro.enums.Role;
 import com.quanlyphongtro.exception.BusinessException;
 import com.quanlyphongtro.service.AuthService;
 import com.quanlyphongtro.service.BillingService;
+import com.quanlyphongtro.service.VnPayPaymentService;
 import com.quanlyphongtro.service.RentalService;
 import jakarta.validation.Valid;
 import java.time.LocalDateTime;
@@ -24,6 +25,7 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 public class BillingController {
   private final AuthService auth;
   private final BillingService billing;
+  private final VnPayPaymentService vnpay;
 
   @GetMapping("/landlord/billing")
   String landlordBilling(
@@ -111,6 +113,9 @@ public class BillingController {
     model.addAttribute("billingForm", draftForm(statement));
     model.addAttribute("receiptForm", receiptForm(statement));
     model.addAttribute("ownerRoute", role == Role.LANDLORD);
+    model.addAttribute("vnpayEnabled", vnpay.enabled());
+    model.addAttribute(
+        "paymentAttempts", vnpay.attemptsForStatement(id, auth.current(authentication).getId(), role));
     return "billing/detail";
   }
 

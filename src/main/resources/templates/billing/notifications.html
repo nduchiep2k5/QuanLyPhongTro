@@ -17,7 +17,7 @@
     </div>
     <p class="muted" th:text="${n.address}"></p>
     <p th:text="${n.message}"></p>
-    <p class="muted" th:text="${'Email: ' + @labels.get(n.emailStatus.name()) + ' · Số lần thử: ' + n.emailAttempts}"></p>
+    <p class="muted" th:text="${'Email: ' + (n.emailStatus.name() == 'FAILED' ? 'Gửi lỗi, sẽ thử lại' : @labels.get(n.emailStatus.name())) + ' · Số lần thử: ' + n.emailAttempts}"></p>
     <a class="button secondary" th:href="@{/tenant/billing/{id}(id=${n.statementId})}">Mở bảng kê</a>
   </article>
 </main>

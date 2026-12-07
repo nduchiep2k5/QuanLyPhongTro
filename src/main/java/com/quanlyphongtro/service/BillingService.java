@@ -5,6 +5,7 @@ import com.quanlyphongtro.entity.BillingStatement;
 import com.quanlyphongtro.entity.Listing;
 import com.quanlyphongtro.entity.Tenancy;
 import com.quanlyphongtro.enums.BillingStatementStatus;
+import com.quanlyphongtro.enums.PaymentMethod;
 import com.quanlyphongtro.enums.Role;
 import com.quanlyphongtro.enums.TenancyStatus;
 import com.quanlyphongtro.enums.WaterBillingMethod;
@@ -85,6 +86,7 @@ public class BillingService {
       Instant paidAt,
       String paidAtDisplay,
       BigDecimal paidAmount,
+      String paymentMethod,
       String receivedBy,
       boolean owner) {}
 
@@ -252,6 +254,7 @@ public class BillingService {
       throw new BusinessException("Số tiền thu phải bằng tổng tiền của bảng kê.");
     statement.setPaidAt(paidAt);
     statement.setPaidAmount(amount.setScale(2, RoundingMode.HALF_UP));
+    statement.setPaymentMethod(PaymentMethod.CASH);
     statement.setReceivedBy(access.role(ownerId, Role.LANDLORD));
   }
 
@@ -325,7 +328,8 @@ public class BillingService {
         money.rentUnitPrice(), money.rentAmount(), money.serviceFeeUnitPrice(), money.serviceFeeAmount(),
         money.totalAmount(), statement.getIssuedAt(), displayTime(statement.getIssuedAt()),
         statement.getPaidAt(), displayTime(statement.getPaidAt()),
-        statement.getPaidAmount(), statement.getReceivedBy() == null ? null : statement.getReceivedBy().getFullName(),
+        statement.getPaidAmount(), statement.getPaymentMethod() == null ? null : statement.getPaymentMethod().name(),
+        statement.getReceivedBy() == null ? null : statement.getReceivedBy().getFullName(),
         owner);
   }
 

@@ -12,7 +12,10 @@ import com.quanlyphongtro.exception.BusinessException;
 import com.quanlyphongtro.repository.*;
 import com.quanlyphongtro.service.*;
 import java.math.BigDecimal;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.time.*;
+import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.concurrent.*;
 import org.junit.jupiter.api.*;
@@ -23,6 +26,8 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.*;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @SpringBootTest
@@ -60,6 +65,8 @@ class ApplicationFlowTest {
   @Autowired BillingStatementRepository billingStatements;
   @Autowired PaymentReminderRepository paymentReminders;
   @Autowired PaymentReminderJob paymentReminderJob;
+  @Autowired VnPayPaymentService vnpayPayments;
+  @Autowired VnPayPaymentAttemptRepository vnpayAttempts;
   @Autowired RentalService rentals;
   @Autowired TenantService tenants;
   @Autowired AdminService adminService;
@@ -146,6 +153,11 @@ class ApplicationFlowTest {
         .andExpect(status().isForbidden());
     mvc.perform(post("/tenant/favorites/" + roomId).with(user(tenant.getEmail()).roles("TENANT")))
         .andExpect(status().isForbidden());
+    mvc.perform(post("/vnpay/ipn").with(user(tenant.getEmail()).roles("TENANT")))
+        .andExpect(status().isForbidden());
+    mvc.perform(get("/vnpay/ipn").param("vnp_TxnRef", "fake-reference"))
+        .andExpect(status().isOk())
+        .andExpect(content().string(org.hamcrest.Matchers.containsString("97")));
     mvc.perform(
             post("/tenant/favorites/" + roomId)
                 .with(user(tenant.getEmail()).roles("TENANT"))
@@ -677,6 +689,172 @@ class ApplicationFlowTest {
     mvc.perform(get("/tenant/billing/" + statementId)
             .with(user(tenant.getEmail()).roles("TENANT")))
         .andExpect(status().isOk());
+  }
+
+  @Test
+  void vnpayCheckoutUsesTheDatabaseAmountAndStoresUniqueReference() throws Exception {
+    Long statementId = issuedStatement(tenant, YearMonth.from(RentalService.today()));
+    var statement = billingStatements.findById(statementId).orElseThrow();
+
+    var checkoutResponse = mvc.perform(post("/tenant/billing/" + statementId + "/vnpay")
+            .param("amount", "1")
+            .with(user(tenant.getEmail()).roles("TENANT"))
+            .with(csrf()))
+        .andExpect(status().is3xxRedirection())
+        .andReturn();
+    String checkout = checkoutResponse.getResponse().getRedirectedUrl();
+    var attempt = vnpayAttempts.findByStatementIdOrderByCreatedAtDesc(statementId).getFirst();
+
+    assertThat(checkout).startsWith("https://sandbox.vnpayment.vn/paymentv2/vpcpay.html?");
+    assertThat(queryParameter(checkout, "vnp_Amount"))
+        .isEqualTo(statement.getTotalAmount().movePointRight(2).toBigIntegerExact().toString());
+    assertThat(queryParameter(checkout, "vnp_TxnRef")).isEqualTo(attempt.getReference());
+    assertThat(VnPaySignature.verify(
+        queryParameters(checkout), "test-only-vnpay-secret-do-not-use-in-production"))
+        .isTrue();
+    assertThat(attempt.getAmount()).isEqualByComparingTo(statement.getTotalAmount());
+    assertThat(attempt.getStatus()).isEqualTo(VnPayAttemptStatus.PENDING);
+    assertThatThrownBy(() -> vnpayPayments.startPayment(statementId, tenant.getId(), "127.0.0.1"))
+        .isInstanceOf(BusinessException.class);
+    assertThatThrownBy(() -> vnpayPayments.startPayment(statementId, otherTenant.getId(), "127.0.0.1"))
+        .isInstanceOf(BusinessException.class);
+  }
+
+  @Test
+  void vnpayRejectsBadSignatureAndAmountWithoutChangingInvoiceOrAttempt() {
+    Long statementId = issuedStatement(tenant, YearMonth.from(RentalService.today()));
+    vnpayPayments.startPayment(statementId, tenant.getId(), "127.0.0.1");
+    var attempt = vnpayAttempts.findByStatementIdOrderByCreatedAtDesc(statementId).getFirst();
+    var badSignature = signedVnPayIpn(attempt, "00", "00", "710001");
+    badSignature.set("vnp_Amount", "1");
+
+    assertThat(vnpayPayments.handleIpn(badSignature).code()).isEqualTo("97");
+    var badAmount = signedVnPayIpn(attempt, "00", "00", "710002");
+    badAmount.set("vnp_Amount", "1");
+    badAmount.set("vnp_SecureHash", signVnPayIpn(badAmount));
+    assertThat(vnpayPayments.handleIpn(badAmount).code()).isEqualTo("04");
+    var badMerchant = signedVnPayIpn(attempt, "00", "00", "710006");
+    badMerchant.set("vnp_TmnCode", "WRONGCODE");
+    badMerchant.set("vnp_SecureHash", signVnPayIpn(badMerchant));
+    assertThat(vnpayPayments.handleIpn(badMerchant).code()).isEqualTo("97");
+
+    var statement = billingStatements.findById(statementId).orElseThrow();
+    assertThat(statement.getPaidAt()).isNull();
+    var stillPending = vnpayAttempts.findByStatementIdOrderByCreatedAtDesc(statementId).getFirst();
+    assertThat(stillPending.getStatus()).isEqualTo(VnPayAttemptStatus.PENDING);
+    assertThat(stillPending.getIpnProcessedAt()).isNull();
+  }
+
+  @Test
+  void vnpaySuccessfulIpnIsIdempotentAndReturnUrlDoesNotSettleInvoice() throws Exception {
+    Long statementId = issuedStatement(tenant, YearMonth.from(RentalService.today()));
+    String checkout = vnpayPayments.startPayment(statementId, tenant.getId(), "127.0.0.1");
+    var attempt = vnpayAttempts.findByStatementIdOrderByCreatedAtDesc(statementId).getFirst();
+    var ipn = signedVnPayIpn(attempt, "00", "00", "710003");
+
+    var returnData = vnpayPayments.returnResult(ipn, tenant.getId());
+    assertThat(returnData.verified()).isTrue();
+    assertThat(returnData.status()).isEqualTo("PENDING");
+    mvc.perform(get("/tenant/billing/vnpay-return")
+            .queryParams(ipn)
+            .with(user(tenant.getEmail()).roles("TENANT")))
+        .andExpect(status().isOk())
+        .andExpect(content().string(org.hamcrest.Matchers.containsString("không cập nhật trạng thái hóa đơn")));
+    assertThat(billingStatements.findById(statementId).orElseThrow().getPaidAt()).isNull();
+
+    assertThat(vnpayPayments.handleIpn(ipn).code()).isEqualTo("00");
+    Instant paidAt = billingStatements.findById(statementId).orElseThrow().getPaidAt();
+    assertThat(vnpayPayments.handleIpn(ipn).code()).isEqualTo("02");
+    var paid = billingStatements.findById(statementId).orElseThrow();
+    assertThat(paid.getPaidAt()).isEqualTo(paidAt);
+    assertThat(paid.getPaidAmount()).isEqualByComparingTo(paid.getTotalAmount());
+    assertThat(paid.getPaymentMethod()).isEqualTo(PaymentMethod.VNPAY);
+    assertThat(vnpayPayments.attemptsForStatement(statementId, tenant.getId(), Role.TENANT))
+        .hasSize(1);
+    assertThat(vnpayPayments.attemptsForStatement(statementId, owner.getId(), Role.LANDLORD))
+        .hasSize(1);
+    assertThatThrownBy(() -> vnpayPayments.attemptsForStatement(statementId, otherTenant.getId(), Role.TENANT))
+        .isInstanceOf(BusinessException.class);
+    assertThat(vnpayAttempts.findByStatementIdOrderByCreatedAtDesc(statementId).getFirst().getStatus())
+        .isEqualTo(VnPayAttemptStatus.SUCCEEDED);
+    assertThat(checkout).contains("vnp_SecureHash=");
+  }
+
+  @Test
+  void vnpayFailureLeavesInvoiceUnpaidAndAlreadyPaidInvoiceCannotBeSettledAgain() {
+    Long statementId = issuedStatement(tenant, YearMonth.from(RentalService.today()));
+    vnpayPayments.startPayment(statementId, tenant.getId(), "127.0.0.1");
+    var attempt = vnpayAttempts.findByStatementIdOrderByCreatedAtDesc(statementId).getFirst();
+    assertThat(vnpayPayments.handleIpn(signedVnPayIpn(attempt, "51", "02", "710004")).code())
+        .isEqualTo("00");
+    assertThat(vnpayAttempts.findByStatementIdOrderByCreatedAtDesc(statementId).getFirst().getStatus())
+        .isEqualTo(VnPayAttemptStatus.FAILED);
+    assertThat(billingStatements.findById(statementId).orElseThrow().getPaidAt()).isNull();
+
+    Long paidStatementId = statementId;
+    var unpaid = billingStatements.findById(paidStatementId).orElseThrow();
+    vnpayPayments.startPayment(paidStatementId, tenant.getId(), "127.0.0.1");
+    var pending = vnpayAttempts.findByStatementIdOrderByCreatedAtDesc(paidStatementId).getFirst();
+    assertThat(pending.getReference()).isNotEqualTo(attempt.getReference());
+    LocalDateTime cashReceived = unpaid.getIssuedAt().atZone(ZoneId.of("Asia/Ho_Chi_Minh")).toLocalDateTime();
+    billing.confirmCashPayment(paidStatementId, owner.getId(), cashReceived, unpaid.getTotalAmount());
+    Instant originalPaidAt = billingStatements.findById(paidStatementId).orElseThrow().getPaidAt();
+
+    assertThat(vnpayPayments.handleIpn(signedVnPayIpn(pending, "00", "00", "710005")).code())
+        .isEqualTo("02");
+    var stillPaid = billingStatements.findById(paidStatementId).orElseThrow();
+    assertThat(stillPaid.getPaidAt()).isEqualTo(originalPaidAt);
+    assertThat(stillPaid.getPaymentMethod()).isEqualTo(PaymentMethod.CASH);
+    assertThat(vnpayAttempts.findByStatementIdOrderByCreatedAtDesc(paidStatementId).getFirst().getStatus())
+        .isEqualTo(VnPayAttemptStatus.DUPLICATE);
+    assertThatThrownBy(() -> vnpayPayments.startPayment(paidStatementId, tenant.getId(), "127.0.0.1"))
+        .isInstanceOf(BusinessException.class);
+  }
+
+  private Long issuedStatement(Account targetTenant, YearMonth period) {
+    Long tenancyId = activeTenancy(roomId, targetTenant);
+    Long statementId = billing.createDraft(
+        tenancyId, owner.getId(), billingDraft(period, "0", "0", "0", "0", 1));
+    billing.issue(statementId, owner.getId());
+    return statementId;
+  }
+
+  private MultiValueMap<String, String> signedVnPayIpn(
+      VnPayPaymentAttempt attempt, String responseCode, String transactionStatus, String transactionNo) {
+    var parameters = new LinkedMultiValueMap<String, String>();
+    parameters.add("vnp_TmnCode", "TESTCODE");
+    parameters.add("vnp_TxnRef", attempt.getReference());
+    parameters.add("vnp_Amount", attempt.getAmount().movePointRight(2).toBigIntegerExact().toString());
+    parameters.add("vnp_BankCode", "NCB");
+    parameters.add("vnp_OrderInfo", "Test thanh toan hoa don");
+    parameters.add("vnp_PayDate", DateTimeFormatter.ofPattern("yyyyMMddHHmmss")
+        .format(LocalDateTime.now(ZoneId.of("Asia/Ho_Chi_Minh")).plusMinutes(1)));
+    parameters.add("vnp_ResponseCode", responseCode);
+    parameters.add("vnp_TransactionStatus", transactionStatus);
+    parameters.add("vnp_TransactionNo", transactionNo);
+    parameters.add("vnp_SecureHash", signVnPayIpn(parameters));
+    return parameters;
+  }
+
+  private String signVnPayIpn(MultiValueMap<String, String> parameters) {
+    Map<String, String> values = new TreeMap<>();
+    parameters.forEach((key, entries) -> {
+      if (!"vnp_SecureHash".equals(key) && entries.size() == 1)
+        values.put(key, entries.getFirst());
+    });
+    return VnPaySignature.sign(values, "test-only-vnpay-secret-do-not-use-in-production");
+  }
+
+  private String queryParameter(String url, String name) {
+    return queryParameters(url).get(name);
+  }
+
+  private Map<String, String> queryParameters(String url) {
+    return Arrays.stream(url.substring(url.indexOf('?') + 1).split("&"))
+        .map(part -> part.split("=", 2))
+        .collect(java.util.stream.Collectors.toMap(
+            parts -> URLDecoder.decode(parts[0], StandardCharsets.UTF_8),
+            parts -> URLDecoder.decode(parts[1], StandardCharsets.UTF_8)));
   }
 
   private Long acceptedContractTenancy() {
