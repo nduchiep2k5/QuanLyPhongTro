@@ -352,6 +352,92 @@ class ApplicationFlowTest {
   }
 
   @Test
+  void geospatialDistanceAndRadiusBoundaryAreInclusive() {
+    var room = rooms.findById(roomId).orElseThrow();
+    room.setLatitude(BigDecimal.ZERO);
+    room.setLongitude(new BigDecimal("0.01"));
+    rooms.save(room);
+    var distance = RoomQueryService.distanceKm(
+        BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, new BigDecimal("0.01"));
+    Long nearerRoom = addVisibleRoom(room, 1);
+    Long withoutCoords = addVisibleRoom(room, 0);
+    var missingCoordinates = rooms.findById(withoutCoords).orElseThrow();
+    missingCoordinates.setLatitude(null);
+    missingCoordinates.setLongitude(null);
+    rooms.save(missingCoordinates);
+    assertThat(distance).isBetween(new BigDecimal("1.11"), new BigDecimal("1.12"));
+    var nearestResults = geoSearch(distance, null, null, null, "nearest", 0).getContent();
+    assertThat(nearestResults).extracting(v -> v.id()).contains(roomId).doesNotContain(withoutCoords);
+    assertThat(nearestResults.getFirst().id()).isEqualTo(nearerRoom);
+    assertThat(geoSearch(distance.subtract(new BigDecimal("0.000001")), null, null, null, "nearest", 0)
+        .getContent()).extracting(v -> v.id()).doesNotContain(roomId);
+    assertThatThrownBy(() -> query.search(null, null, null, null, null, null, null, null, null,
+        "nearest", 0, new BigDecimal("90.000001"), BigDecimal.ZERO, BigDecimal.ONE, "Đã chọn", true))
+        .isInstanceOf(BusinessException.class);
+    assertThatThrownBy(() -> geoSearch(new BigDecimal("201"), null, null, null, "nearest", 0))
+        .isInstanceOf(BusinessException.class);
+  }
+
+  @Test
+  void geospatialSearchCombinesFiltersAndPaginatesAfterRadiusFiltering() {
+    var base = rooms.findById(roomId).orElseThrow();
+    base.setLatitude(BigDecimal.ZERO);
+    base.setLongitude(BigDecimal.ZERO);
+    rooms.save(base);
+    for (int i = 0; i < 13; i++) addVisibleRoom(base, i);
+    var first = geoSearch(new BigDecimal("1"), new BigDecimal("3000000"), "Hà Nội",
+        base.getCategory().getId(), "nearest", 0);
+    var second = geoSearch(new BigDecimal("1"), new BigDecimal("3000000"), "Hà Nội",
+        base.getCategory().getId(), "nearest", 1);
+    assertThat(first.getTotalElements()).isEqualTo(13);
+    assertThat(first.getContent()).hasSize(12);
+    assertThat(second.getContent()).hasSize(1);
+    assertThat(first.getContent()).allMatch(v -> v.monthlyRent().compareTo(new BigDecimal("3000000")) >= 0);
+    assertThat(first.getContent()).extracting(v -> v.id()).doesNotContain(roomId);
+    assertThat(first.getContent()).extracting(v -> v.id())
+        .doesNotContainAnyElementsOf(second.getContent().stream().map(v -> v.id()).toList());
+    assertThat(geoSearch(new BigDecimal("1"), new BigDecimal("3000000"), "Phú Thọ",
+        base.getCategory().getId(), "nearest", 0).getTotalElements()).isZero();
+  }
+
+  private org.springframework.data.domain.Page<com.quanlyphongtro.dto.Views.RoomCard> geoSearch(
+      BigDecimal radius, BigDecimal minRent, String province, Long category, String order, int page) {
+    return query.search(null, province, "Minh Khai", minRent, null, null, null, category, null,
+        order, page, BigDecimal.ZERO, BigDecimal.ZERO, radius, "Điểm đã chọn", true);
+  }
+
+  private Long addVisibleRoom(Room template, int index) {
+    var room = new Room();
+    room.setLandlord(owner);
+    room.setCategory(template.getCategory());
+    room.setCode("GEO" + UUID.randomUUID());
+    room.setProvince("Hà Nội");
+    room.setWard("Minh Khai");
+    room.setAddressLine("Địa chỉ tọa độ test " + index);
+    room.setLatitude(BigDecimal.ZERO);
+    room.setLongitude(BigDecimal.ZERO);
+    room.setArea(new BigDecimal("25"));
+    room.setMaxOccupants(2);
+    room.setStatus(RoomStatus.AVAILABLE);
+    rooms.save(room);
+    var listing = new Listing();
+    listing.setRoom(room);
+    listing.setTitle("Phòng tọa độ test " + index);
+    listing.setDescription("Dữ liệu kiểm thử tìm kiếm theo bán kính");
+    listing.setMonthlyRent(new BigDecimal("3100000"));
+    listing.setDeposit(BigDecimal.ZERO);
+    listing.setElectricityUnitPrice(BigDecimal.ZERO);
+    listing.setWaterUnitPrice(BigDecimal.ZERO);
+    listing.setServiceFee(BigDecimal.ZERO);
+    listing.setWaterBillingMethod(WaterBillingMethod.PER_M3);
+    listing.setAvailableFrom(RentalService.today());
+    listing.setModerationStatus(ListingStatus.APPROVED);
+    listing.setVisible(true);
+    listings.save(listing);
+    return room.getId();
+  }
+
+  @Test
   void allRolePagesRenderAndNoTemplateErrors() throws Exception {
     for (String p :
         List.of(

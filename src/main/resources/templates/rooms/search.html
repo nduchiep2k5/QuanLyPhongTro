@@ -16,6 +16,22 @@
 <aside class="panel">
 <h3>Bộ lọc</h3>
 <form th:action="@{/rooms}" method="get">
+<fieldset class="geo-search" data-geocoder th:attr="data-enabled=${geocodingEnabled}">
+<legend>Tìm quanh địa điểm</legend>
+<label>Địa điểm<input type="search" data-place-query autocomplete="off" placeholder="Nhập tên đường, phường, thành phố">
+</label>
+<button type="button" class="secondary" data-place-search>Gợi ý địa điểm</button>
+<div class="muted" data-place-status role="status" aria-live="polite" th:text="${geocodingEnabled ? '' : 'Dịch vụ tìm địa điểm chưa được cấu hình.'}"></div>
+<div data-place-results></div>
+<label>Địa điểm đã xác nhận<input type="text" name="locationLabel" data-place-label readonly th:value="${param.locationLabel}" placeholder="Chọn một kết quả gợi ý">
+</label>
+<input type="hidden" name="centerLat" data-center-lat th:value="${param.centerLat}">
+<input type="hidden" name="centerLon" data-center-lon th:value="${param.centerLon}">
+<input type="hidden" name="locationConfirmed" data-location-confirmed th:value="${param.locationConfirmed}">
+<label>Bán kính (km)<input type="number" name="radiusKm" min="1" max="200" step="1" th:value="${param.radiusKm}" placeholder="1–200">
+</label>
+<p class="muted" th:if="${param.locationLabel != null and param.locationLabel[0] != ''}" th:text="${'Đang tìm quanh: ' + param.locationLabel[0]}"></p>
+</fieldset>
 <label>Từ khóa<input name="q" th:value="${param.q}" placeholder="Tên phòng hoặc địa chỉ">
 </label>
 <label>Tỉnh / thành<input name="province" th:value="${param.province}" placeholder="Ví dụ: Hà Nội">
@@ -49,6 +65,7 @@
 <option value="priceAsc" th:selected="${param.order != null and param.order[0]=='priceAsc'}">Giá tăng dần</option>
 <option value="priceDesc" th:selected="${param.order != null and param.order[0]=='priceDesc'}">Giá giảm dần</option>
 <option value="area" th:selected="${param.order != null and param.order[0]=='area'}">Diện tích giảm dần</option>
+<option value="nearest" th:selected="${param.order != null and param.order[0]=='nearest'}" th:disabled="${param.locationConfirmed == null}">Khoảng cách gần nhất</option>
 </select>
 </label>
 <button class="full">Áp dụng bộ lọc</button>
@@ -64,7 +81,7 @@
 </article>
 </th:block>
 </div>
-<div class="empty" th:if="${page.empty}">Không tìm thấy phòng. Thử mở rộng khoảng giá hoặc bỏ bớt bộ lọc.</div>
+<div class="empty" th:if="${page.empty}" th:text="${param.radiusKm != null ? 'Không tìm thấy phòng có tọa độ trong bán kính này. Hãy mở rộng bán kính hoặc bỏ bớt bộ lọc.' : 'Không tìm thấy phòng. Thử mở rộng khoảng giá hoặc bỏ bớt bộ lọc.'}"></div>
 <nav class="pagination" aria-label="Phân trang">
 <button type="button" class="secondary" data-page th:if="${!page.first}" th:attr="data-page=${page.number - 1}">← Trước</button>
 <span th:if="${page.totalPages > 0}" th:text="${(page.number+1) + ' / ' + page.totalPages}">

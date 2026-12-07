@@ -11,6 +11,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.http.HttpStatus;
 
 @Controller
 @RequiredArgsConstructor
@@ -19,6 +20,7 @@ public class PublicController {
   private final TenantService tenants;
   private final AuthService auth;
   private final ImageService images;
+  private final GeocodingService geocoding;
 
   @GetMapping("/rooms")
   String search(
@@ -33,12 +35,30 @@ public class PublicController {
       @RequestParam(required = false) List<Long> amenityIds,
       @RequestParam(defaultValue = "newest") String order,
       @RequestParam(defaultValue = "0") int page,
+      @RequestParam(required = false) BigDecimal centerLat,
+      @RequestParam(required = false) BigDecimal centerLon,
+      @RequestParam(required = false) BigDecimal radiusKm,
+      @RequestParam(required = false) String locationLabel,
+      @RequestParam(defaultValue = "false") boolean locationConfirmed,
       Model m) {
     m.addAttribute(
         "page",
         rooms.search(
-            q, province, ward, min, max, minArea, maxArea, category, amenityIds, order, page));
+            q, province, ward, min, max, minArea, maxArea, category, amenityIds, order, page,
+            centerLat, centerLon, radiusKm, locationLabel, locationConfirmed));
+    m.addAttribute("geocodingEnabled", geocoding.isConfigured());
     return "rooms/search";
+  }
+
+  @GetMapping("/api/geocoding/locations")
+  @ResponseBody
+  ResponseEntity<?> locations(@RequestParam String q) {
+    try {
+      return ResponseEntity.ok(geocoding.search(q));
+    } catch (GeocodingService.GeocodingException e) {
+      return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+          .body(Map.of("error", e.getMessage()));
+    }
   }
 
   @GetMapping("/rooms/{id}")
