@@ -115,6 +115,13 @@ public class DemoSeeder implements CommandLineRunner {
       r.setProvince(i < 10 ? "Hà Nội" : "Phú Thọ");
       r.setWard(i < 10 ? "Minh Khai" : "Hải Lựu");
       r.setAddressLine("Địa chỉ minh họa — phòng " + (101 + i));
+      // Deliberately illustrative cluster coordinates; they do not locate the sample addresses.
+      r.setLatitude(
+          new BigDecimal(i < 10 ? "21.028500" : "21.322700")
+              .add(new BigDecimal("0.001000").multiply(BigDecimal.valueOf(i % 10))));
+      r.setLongitude(
+          new BigDecimal(i < 10 ? "105.854200" : "105.401900")
+              .add(new BigDecimal("0.001000").multiply(BigDecimal.valueOf(i % 10))));
       r.setArea(new BigDecimal(20 + i * 2));
       r.setMaxOccupants(2 + i % 2);
       r.setStatus(RoomStatus.AVAILABLE);

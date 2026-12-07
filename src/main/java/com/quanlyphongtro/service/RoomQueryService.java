@@ -7,6 +7,7 @@ import com.quanlyphongtro.enums.*;
 import com.quanlyphongtro.repository.*;
 import jakarta.persistence.criteria.*;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.*;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.*;
@@ -36,6 +37,48 @@ public class RoomQueryService {
       List<Long> amenityIds,
       String order,
       int page) {
+    return search(
+        q, province, ward, min, max, minArea, maxArea, category, amenityIds, order, page,
+        null, null, null, null, false);
+  }
+
+  public Page<RoomCard> search(
+      String q,
+      String province,
+      String ward,
+      BigDecimal min,
+      BigDecimal max,
+      BigDecimal minArea,
+      BigDecimal maxArea,
+      Long category,
+      List<Long> amenityIds,
+      String order,
+      int page,
+      BigDecimal centerLatitude,
+      BigDecimal centerLongitude,
+      BigDecimal radiusKm,
+      String locationLabel,
+      boolean locationConfirmed) {
+    boolean radiusSearch = radiusKm != null;
+    boolean hasLocation = centerLatitude != null || centerLongitude != null
+        || locationLabel != null || locationConfirmed;
+    if (!radiusSearch && hasLocation)
+      throw new com.quanlyphongtro.exception.BusinessException(
+          "Hãy nhập bán kính từ 1 đến 200 km để lọc quanh địa điểm đã chọn.");
+    if (radiusSearch && (centerLatitude == null || centerLongitude == null
+        || locationLabel == null || locationLabel.isBlank() || locationLabel.length() > 300
+        || !locationConfirmed))
+      throw new com.quanlyphongtro.exception.BusinessException(
+          "Hãy chọn và xác nhận một địa điểm từ danh sách gợi ý trước khi tìm theo bán kính.");
+    if (radiusSearch
+        && (radiusKm.compareTo(BigDecimal.ONE) < 0 || radiusKm.compareTo(BigDecimal.valueOf(200)) > 0
+            || centerLatitude == null || centerLongitude == null
+            || centerLatitude.compareTo(BigDecimal.valueOf(-90)) < 0
+            || centerLatitude.compareTo(BigDecimal.valueOf(90)) > 0
+            || centerLongitude.compareTo(BigDecimal.valueOf(-180)) < 0
+            || centerLongitude.compareTo(BigDecimal.valueOf(180)) > 0))
+      throw new com.quanlyphongtro.exception.BusinessException(
+          "Địa điểm hoặc bán kính không hợp lệ. Bán kính phải từ 1 đến 200 km.");
     if (page < 0
         || page > 10000
         || min != null && min.signum() < 0
@@ -51,6 +94,12 @@ public class RoomQueryService {
           case "priceAsc", "priceDesc" -> "monthlyRent";
           case "area" -> "room.area";
           case "newest" -> "createdAt";
+          case "nearest" -> {
+            if (!radiusSearch)
+              throw new com.quanlyphongtro.exception.BusinessException(
+                  "Chọn địa điểm và bán kính để sắp xếp theo khoảng cách.");
+            yield "createdAt";
+          }
           default ->
               throw new com.quanlyphongtro.exception.BusinessException("Sắp xếp không hợp lệ.");
         };
@@ -97,9 +146,42 @@ public class RoomQueryService {
             }
           return cb.and(p.toArray(Predicate[]::new));
         };
-    return listings
-        .findAll(spec, PageRequest.of(page, 12, Sort.by(dir, field).and(Sort.by("id"))))
-        .map(mapper::card);
+    if (!radiusSearch)
+      return listings
+          .findAll(spec, PageRequest.of(page, 12, Sort.by(dir, field).and(Sort.by("id"))))
+          .map(mapper::card);
+
+    var matched = listings.findAll(spec).stream()
+        .filter(l -> l.getRoom().getLatitude() != null && l.getRoom().getLongitude() != null)
+        .map(l -> new LocatedListing(l, distanceKm(
+            centerLatitude, centerLongitude, l.getRoom().getLatitude(), l.getRoom().getLongitude())))
+        .filter(v -> v.distanceKm().compareTo(radiusKm) <= 0)
+        .sorted((a, b) -> {
+          int cmp;
+          if ("nearest".equals(order)) cmp = a.distanceKm().compareTo(b.distanceKm());
+          else if ("priceAsc".equals(order)) cmp = a.listing().getMonthlyRent().compareTo(b.listing().getMonthlyRent());
+          else if ("priceDesc".equals(order)) cmp = b.listing().getMonthlyRent().compareTo(a.listing().getMonthlyRent());
+          else if ("area".equals(order)) cmp = b.listing().getRoom().getArea().compareTo(a.listing().getRoom().getArea());
+          else cmp = b.listing().getCreatedAt().compareTo(a.listing().getCreatedAt());
+          return cmp != 0 ? cmp : a.listing().getId().compareTo(b.listing().getId());
+        }).toList();
+    int from = Math.min(page * 12, matched.size());
+    int to = Math.min(from + 12, matched.size());
+    var content = matched.subList(from, to).stream().map(v -> mapper.card(v.listing())).toList();
+    return new PageImpl<>(content, PageRequest.of(page, 12), matched.size());
+  }
+
+  private record LocatedListing(Listing listing, BigDecimal distanceKm) {}
+
+  /** Haversine distance using the mean Earth radius in kilometers. */
+  public static BigDecimal distanceKm(BigDecimal lat1, BigDecimal lon1, BigDecimal lat2, BigDecimal lon2) {
+    double p1 = Math.toRadians(lat1.doubleValue()), p2 = Math.toRadians(lat2.doubleValue());
+    double dLat = p2 - p1, dLon = Math.toRadians(lon2.doubleValue() - lon1.doubleValue());
+    double a = Math.sin(dLat / 2) * Math.sin(dLat / 2)
+        + Math.cos(p1) * Math.cos(p2) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    a = Math.max(0, Math.min(1, a));
+    double km = 6371.0088 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    return BigDecimal.valueOf(km).setScale(9, RoundingMode.HALF_UP);
   }
 
   public RoomCard detail(Long roomId, Long viewerId) {

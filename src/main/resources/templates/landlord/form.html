@@ -48,11 +48,12 @@
 <small class="field-error" th:if="${#fields.hasErrors('maxOccupants')}" th:errors="*{maxOccupants}">
 </small>
 </label>
-<label>Vĩ độ (tùy chọn)<input type="number" th:field="*{latitude}" step="0.000001" min="-90" max="90">
+<p class="muted">Nhập tọa độ lấy từ bản đồ nếu muốn phòng xuất hiện trong tìm kiếm theo bán kính. Phải nhập cả hai tọa độ, không nhập địa chỉ vào ô tọa độ.</p>
+<label>Vĩ độ (tùy chọn)<input type="number" th:field="*{latitude}" step="0.000001" min="-90" max="90" placeholder="Ví dụ: 21.028500">
 <small class="field-error" th:if="${#fields.hasErrors('latitude')}" th:errors="*{latitude}">
 </small>
 </label>
-<label>Kinh độ (tùy chọn)<input type="number" th:field="*{longitude}" step="0.000001" min="-180" max="180">
+<label>Kinh độ (tùy chọn)<input type="number" th:field="*{longitude}" step="0.000001" min="-180" max="180" placeholder="Ví dụ: 105.854200">
 <small class="field-error" th:if="${#fields.hasErrors('longitude')}" th:errors="*{longitude}">
 </small>
 </label>
