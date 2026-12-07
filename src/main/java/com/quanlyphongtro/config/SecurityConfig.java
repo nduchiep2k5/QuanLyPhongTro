@@ -60,6 +60,7 @@ public class SecurityConfig {
                         "/demo-assets/**",
                         "/auth/**",
                         "/api/chat",
+                        "/api/geocoding/locations",
                         "/error")
                     .permitAll()
                     .requestMatchers("/admin/**")

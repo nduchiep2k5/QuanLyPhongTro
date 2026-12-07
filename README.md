@@ -50,7 +50,7 @@ Trong IntelliJ → Run → Edit Configurations → chọn `QuanLyPhongTroApplica
 
 Hai mật khẩu demo cần 10–64 ký tự, không quá 72 byte UTF-8. Không dùng lại mật khẩu PostgreSQL. Không đặt giá trị thật vào source, `.env.example`, Git hoặc ZIP gửi người khác.
 
-Nhấn Run, mở http://localhost:8080. Profile demo bật Flyway và chỉ cho chạy migration trên tên database kết thúc `_demo`. Flyway không clean hoặc tự baseline DB đã có dữ liệu. Seeder chỉ chạy khi bật cờ và bảng accounts đang trống; lần chạy lại không đổi mật khẩu đã có. Sau khởi tạo có thể đặt `DEMO_SEED=false`.
+Nhấn Run, mở http://localhost:8080. Profile demo bật Flyway và chỉ cho chạy migration trên tên database kết thúc `_demo`. Flyway không clean hoặc tự baseline DB đã có dữ liệu. Seeder tạo dữ liệu khi bảng accounts trống; nếu dữ liệu đã có, seeder chỉ backfill tọa độ minh họa còn thiếu trên các phòng demo nhận diện được, không đổi mật khẩu hay dữ liệu phòng khác. Sau khi khởi tạo/backfill có thể đặt `DEMO_SEED=false`.
 
 Nếu chạy Terminal, đặt các biến môi trường bằng cách local phù hợp rồi dùng:
 
@@ -68,9 +68,24 @@ Không tự đổi cấu hình toàn hệ thống Java/PostgreSQL. Trong Intelli
 | Chủ trọ | `chutro1@tro.demo`, `chutro2@tro.demo` | Giá trị `DEMO_USER_PASSWORD` lúc seed |
 | Người thuê | `nguoithue1@tro.demo` đến `nguoithue5@tro.demo` | Giá trị `DEMO_USER_PASSWORD` lúc seed |
 
-Seed có 14 phòng, 3 loại phòng, 6 tiện ích, một yêu cầu đang chờ, hồ sơ giữ phòng/đang thuê/đã kết thúc và một đánh giá hợp lệ. Địa chỉ, danh tính và ảnh đều minh họa; tọa độ để trống vì không giả định vị trí thật. Ảnh minh họa được tạo bằng Java và lưu vào `UPLOAD_DIR`, không lấy ảnh cá nhân.
+Seed có 14 phòng, 3 loại phòng, 6 tiện ích, một yêu cầu đang chờ, hồ sơ giữ phòng/đang thuê/đã kết thúc và một đánh giá hợp lệ. Địa chỉ, danh tính và ảnh đều minh họa. Các phòng có tọa độ cụm minh họa quanh Hà Nội/Phú Thọ để thử lọc bán kính; các tọa độ này **không định vị chính xác địa chỉ demo**. Ảnh minh họa được tạo bằng Java và lưu vào `UPLOAD_DIR`, không lấy ảnh cá nhân. Nếu database demo đã được seed trước khi có tọa độ, đặt `DEMO_SEED=true` rồi khởi động ứng dụng một lần: seeder chỉ bổ sung tọa độ minh họa còn thiếu cho đúng các phòng demo P101–P114; tọa độ đã có và phòng người dùng không bị thay đổi. Sau đó có thể đặt lại `DEMO_SEED=false`.
 
-## 4. Các quy trình sử dụng
+## 4. Tìm phòng theo địa điểm
+
+Mục “Tìm quanh địa điểm” dùng dịch vụ geocoding Geoapify để đổi nội dung người dùng nhập thành danh sách địa điểm và tọa độ. Người dùng phải chọn một gợi ý để xác nhận trước khi lọc; ứng dụng không tự suy tọa độ từ chuỗi địa chỉ. Dịch vụ chỉ được gọi từ máy chủ, API key không gửi xuống trình duyệt.
+
+Tạo API key trên tài khoản Geoapify rồi đặt các biến sau trong Environment variables của Run Configuration hoặc shell local:
+
+| Biến | Giá trị |
+|---|---|
+| `GEOCODING_ENDPOINT` | `https://api.geoapify.com/v1/geocode/search` (mặc định) |
+| `GEOCODING_API_KEY` | API key Geoapify của bạn |
+
+Giữ key trong cấu hình local/secret manager, không điền vào `.env.example`, Git hoặc ZIP. Không có key thì tìm kiếm phòng hiện tại vẫn hoạt động; tính năng gợi ý địa điểm báo chưa được cấu hình. Máy chủ cần kết nối Internet tới endpoint đã chọn. Bán kính hỗ trợ từ 1 đến 200 km. Phòng không có đủ cả vĩ độ và kinh độ bị loại khỏi kết quả khi bật bán kính.
+
+Chủ trọ có thể nhập vĩ độ và kinh độ lấy từ bản đồ trong form phòng. Hai giá trị phải được nhập cùng nhau; tọa độ phải nằm trong khoảng hợp lệ. Dữ liệu seed dùng tọa độ cụm mô phỏng, còn phòng thật cần được chủ trọ cập nhật bằng tọa độ đúng.
+
+## 5. Các quy trình sử dụng
 
 - **Khách/người thuê:** tìm phòng → xem chi phí, ảnh, tiện ích → đăng ký TENANT → lưu yêu thích/gửi yêu cầu → xem phản hồi. Khi chủ xác nhận nhận phòng, có thể đánh giá tại Hồ sơ thuê.
 - **Chủ trọ:** thêm phòng → thêm ảnh JPEG/PNG → gửi duyệt → quản trị duyệt → chủ chọn hiện bài → xử lý yêu cầu → xác nhận nhận phòng → kết thúc thuê. Sau kết thúc, bài được ẩn để cập nhật trước khi mở lại.
@@ -78,19 +93,19 @@ Seed có 14 phòng, 3 loại phòng, 6 tiện ích, một yêu cầu đang chờ
 - **Hủy thuê:** TENANT hủy khi yêu cầu còn PENDING. Sau ACCEPTED, chủ hủy giữ phòng trong Hồ sơ thuê nếu người thuê chưa nhận phòng. ACTIVE dùng quy trình kết thúc thuê, không hủy giữ.
 - **Sửa/xóa:** sửa nội dung bài đã duyệt cần duyệt lại và hủy yêu cầu đang chờ với lý do. Xóa phòng trên phạm vi bản này là lưu trữ, không xóa lịch sử thuê.
 
-## 5. Khôi phục mật khẩu
+## 6. Khôi phục mật khẩu
 
 Profile demo dùng hộp thư local: gửi từ trang Quên mật khẩu rồi người trình diễn mở file mới trong `UPLOAD_DIR/mailbox` để đọc link. **Thư mục này không có endpoint web**, không nằm trong static và không được commit. Token hết hạn sau 15 phút, một lần; DB chỉ giữ hash. Đây là cách demo khi không có dịch vụ mail, không phải tính năng cho khách xem token.
 
 Để dùng email thật, cấu hình `MAIL_MODE=smtp`, `MAIL_FROM`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_AUTH`, `SMTP_TLS` và `APP_BASE_URL` của ứng dụng. Không thay đổi SMTP/account email nếu chưa chủ động thiết lập. Nếu mail gửi thất bại, trang vẫn phản hồi chung, log không ghi token/password. SMTP thật chưa được kiểm thử trong bản bàn giao.
 
-## 6. Chatbot AI
+## 7. Chatbot AI
 
 Chatbot ở góc phải các trang: khách hoặc người dùng đăng nhập có thể hỏi cách dùng và tìm phòng bằng tiếng Việt. Tạo API key tại [OpenAI Platform](https://platform.openai.com/api-keys), rồi đặt `OPENAI_API_KEY` vào biến môi trường của Run Configuration hoặc shell để bật. Không nhập khóa vào `.env.example`, Git hoặc trình duyệt. Không cấu hình khóa thì trang vẫn chạy, chatbot báo chưa sẵn sàng. Chatbot dùng OpenAI Responses API với model `gpt-4o-mini`; mỗi câu hỏi gọi API và có phát sinh chi phí. Gói ChatGPT và tín dụng API tính riêng.
 
 Chatbot chỉ đọc tối đa **12 bài công khai mới nhất** (đã duyệt, đang hiện, phòng còn trống, chủ trọ hoạt động). Vì giới hạn này, gợi ý có thể không bao quát; dùng bộ lọc `/rooms` để tìm thêm. Hệ thống không gửi số điện thoại/tên chủ trọ hay hồ sơ thuê lên OpenAI. Câu hỏi và tối đa 8 lượt trò chuyện gần nhất được gửi từ tab trình duyệt tới server/OpenAI, không lưu vào DB; request đặt `store=false`. Đừng nhập mật khẩu hoặc dữ liệu nhạy cảm. Link phòng được server đối chiếu lại với danh sách công khai trước khi hiển thị. Gợi ý AI có thể sai, cần xem lại trang chi tiết và hỏi chủ trọ trước khi quyết định.
 
-## 7. Kiểm thử PostgreSQL thật
+## 8. Kiểm thử PostgreSQL thật
 
 Tạo một database test **riêng và mới**, ví dụ `quanlyphongtro_test`, bằng tài khoản đã có quyền. Cấu hình các biến `TEST_DB_URL`, `TEST_DB_USERNAME`, `TEST_DB_PASSWORD` tại môi trường Terminal/Run Configuration riêng. URL phải có tên DB kết thúc `_test`; test resolver từ chối tên khác.
 
@@ -102,7 +117,7 @@ Lệnh này chạy migration và các test kế thừa luồng nghiệp vụ c�
 
 Nếu test PostgreSQL thất bại, giữ log `target/surefire-reports`, không tự bật baseline hoặc sửa checksum để bỏ qua lỗi. Những kiểm tra này chưa được chạy trong môi trường bàn giao; kết quả trên máy bạn mới xác nhận tính tương thích PostgreSQL 18.6.
 
-## 8. Cấu hình an toàn và giới hạn
+## 9. Cấu hình an toàn và giới hạn
 
 - Profile mặc định: Flyway tắt, Hibernate `validate`. Muốn dùng DB hiện tại phải xem schema, sao lưu và thiết kế migration phù hợp trước. Không dùng `ddl-auto=update/create/create-drop` trên DB thật.
 - Profile demo/test được tách biệt. H2 và các biến preview của môi trường kiểm thử không được đóng gói làm cấu hình vận hành.
@@ -113,7 +128,7 @@ Nếu test PostgreSQL thất bại, giữ log `target/surefire-reports`, không 
 - Email đăng nhập và role chưa cho tự đổi. Avatar là trường mở rộng chưa có màn upload. Bản đồ là liên kết mở bằng tọa độ tùy chọn.
 - Kiểm thử browser hiện đã kiểm tra các luồng chính, không phải pentest hoặc kiểm thử tải. Quản lý danh sách dùng cách truy vấn đơn giản phù hợp quy mô đồ án; tối ưu khi dữ liệu lớn là bước sau.
 
-## 9. Tài liệu trong gói
+## 10. Tài liệu trong gói
 
 - `docs/THIET_KE_DA_DUYET.md`: thiết kế Giai đoạn 1.
 - `docs/KIEN_TRUC_VA_NGHIEP_VU.md`: ánh xạ code và các điều chỉnh triển khai.

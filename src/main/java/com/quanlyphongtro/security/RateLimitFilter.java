@@ -14,7 +14,8 @@ public class RateLimitFilter extends OncePerRequestFilter {
   protected void doFilterInternal(HttpServletRequest q, HttpServletResponse r, FilterChain c)
       throws IOException, ServletException {
     String path = q.getServletPath();
-    if (q.getMethod().equals("POST")
+    boolean geocoding = q.getMethod().equals("GET") && path.equals("/api/geocoding/locations");
+    if (geocoding || q.getMethod().equals("POST")
         && (path.equals("/auth/login") || path.equals("/auth/forgot") || path.equals("/api/chat"))) {
       long now = System.currentTimeMillis();
       windows.entrySet().removeIf(e -> now - e.getValue().start() > 60000);
@@ -26,7 +27,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
                   v == null || now - v.start() > 60000
                       ? new Window(now, 1)
                       : new Window(v.start(), v.count() + 1));
-      if (w.count() > (path.equals("/api/chat") ? 5 : 10)) {
+      if (w.count() > (path.equals("/api/chat") ? 5 : geocoding ? 20 : 10)) {
         r.setStatus(429);
         r.setHeader("Retry-After", "60");
         r.setContentType("text/plain;charset=UTF-8");
