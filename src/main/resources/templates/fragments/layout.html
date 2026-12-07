@@ -32,6 +32,7 @@
 </div>
 <div class="subnav container" th:if="${me != null}">
 <th:block th:if="${me.role.name() == 'TENANT'}">
+<a th:href="@{/messages}">Tin nhắn</a>
 <a th:href="@{/tenant/favorites}">Yêu thích</a>
 <a th:href="@{/tenant/requests}">Yêu cầu thuê</a>
 <a th:href="@{/tenant/tenancies}">Hồ sơ thuê</a>
@@ -39,6 +40,7 @@
 <a th:href="@{/tenant/notifications}">Thông báo</a>
 </th:block>
 <th:block th:if="${me.role.name() == 'LANDLORD'}">
+<a th:href="@{/messages}">Tin nhắn</a>
 <a th:href="@{/landlord/rooms}">Phòng &amp; bài đăng</a>
 <a th:href="@{/landlord/requests}">Yêu cầu đến</a>
 <a th:href="@{/landlord/tenancies}">Khách thuê &amp; lịch sử</a>

@@ -55,6 +55,42 @@ class PostgresConstraintsIT extends ApplicationFlowTest {
   }
 
   @Test
+  void postgresDirectMessagingMigrationAddsIndexesAndEnforcesUniquePairAndNonblankBody() {
+    var indexes =
+        jdbc.queryForList(
+            "select indexname from pg_indexes where schemaname=current_schema()"
+                + " and tablename in ('direct_conversations','direct_messages')",
+            String.class);
+    assertThat(indexes)
+        .contains(
+            "ux_direct_conversation_room_tenant",
+            "ix_direct_conversation_tenant_activity",
+            "ix_direct_conversation_landlord_activity",
+            "ix_direct_message_conversation_id",
+            "ix_direct_message_conversation_sender_id");
+
+    Long conversationId = directMessaging.startForTenant(roomId, tenant.getId());
+    assertThatThrownBy(
+            () ->
+                jdbc.update(
+                    "insert into direct_conversations(created_at,updated_at,room_id,tenant_id,landlord_id)"
+                        + " values(now(),now(),?,?,?)",
+                    roomId,
+                    tenant.getId(),
+                    owner.getId()))
+        .isInstanceOf(DataIntegrityViolationException.class);
+    assertThatThrownBy(
+            () ->
+                jdbc.update(
+                    "insert into direct_messages(created_at,updated_at,conversation_id,sender_id,body)"
+                        + " values(now(),now(),?,?,?)",
+                    conversationId,
+                    tenant.getId(),
+                    "   "))
+        .isInstanceOf(DataIntegrityViolationException.class);
+  }
+
+  @Test
   void postgresRejectsDuplicatePendingRequest() {
     Long id = send(tenant);
     assertThatThrownBy(

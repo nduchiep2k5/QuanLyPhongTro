@@ -96,6 +96,10 @@
 <p th:if="${room.ownerPhone != null}" th:text="${'Liên hệ: ' + room.ownerPhone}">
 </p>
 <th:block th:if="${me != null and me.role.name()=='TENANT' and room.publicVisible}">
+<form th:action="@{/messages/rooms/{id}(id=${room.id})}" method="post">
+<button class="full">Nhắn tin cho chủ trọ</button>
+</form>
+<hr>
 <form th:action="@{/tenant/favorites/{id}(id=${room.id})}" method="post">
 <button class="secondary full">♡ Lưu yêu thích</button>
 </form>
@@ -110,7 +114,7 @@
 <small>Chủ trọ sẽ xem và phản hồi. Yêu cầu không phải giao dịch thanh toán.</small>
 </form>
 </th:block>
-<a class="button full" th:if="${me == null and room.publicVisible}" th:href="@{/auth/login}">Đăng nhập để gửi yêu cầu</a>
+<a class="button full" th:if="${me == null and room.publicVisible}" th:href="@{/auth/login}">Đăng nhập để nhắn tin hoặc gửi yêu cầu</a>
 </div>
 </aside>
 </div>

@@ -88,6 +88,7 @@ Chủ trọ có thể nhập vĩ độ và kinh độ lấy từ bản đồ tro
 ## 5. Các quy trình sử dụng
 
 - **Khách/người thuê:** tìm phòng → xem chi phí, ảnh, tiện ích → đăng ký TENANT → lưu yêu thích/gửi yêu cầu → xem phản hồi. Khi chủ xác nhận nhận phòng, có thể đánh giá tại Hồ sơ thuê.
+- **Nhắn tin trực tiếp:** người thuê đăng nhập mở một phòng đang công khai rồi chọn “Nhắn tin cho chủ trọ”. Khách được đưa tới đăng nhập. Hộp thư nằm ở mục “Tin nhắn” trong menu người thuê và chủ trọ; mỗi người thuê chỉ có một cuộc trò chuyện với chủ của mỗi phòng. Hai bên tiếp tục đọc và trả lời lịch sử khi phòng bị ẩn/ngừng hiển thị. Bài bị chặn hoặc lưu trữ chỉ cho xem lịch sử. Tin nhắn văn bản tối đa 2.000 ký tự; trang trò chuyện tự cập nhật khoảng 8 giây/lần khi tab đang mở. Bản này chưa hỗ trợ tệp đính kèm hoặc email.
 - **Chủ trọ:** thêm phòng → thêm ảnh JPEG/PNG → gửi duyệt → quản trị duyệt → chủ chọn hiện bài → xử lý yêu cầu → xác nhận nhận phòng → kết thúc thuê. Sau kết thúc, bài được ẩn để cập nhật trước khi mở lại.
 - **Quản trị:** quản lý tài khoản, duyệt/từ chối/chặn bài có lý do, quản lý danh mục, ẩn/khôi phục đánh giá, thống kê theo khoảng ngày và xuất CSV.
 - **Hủy thuê:** TENANT hủy khi yêu cầu còn PENDING. Sau ACCEPTED, chủ hủy giữ phòng trong Hồ sơ thuê nếu người thuê chưa nhận phòng. ACTIVE dùng quy trình kết thúc thuê, không hủy giữ.
@@ -137,7 +138,15 @@ Chatbot ở góc phải các trang: khách hoặc người dùng đăng nhập c
 
 Chatbot chỉ đọc tối đa **12 bài công khai mới nhất** (đã duyệt, đang hiện, phòng còn trống, chủ trọ hoạt động). Vì giới hạn này, gợi ý có thể không bao quát; dùng bộ lọc `/rooms` để tìm thêm. Hệ thống không gửi số điện thoại/tên chủ trọ hay hồ sơ thuê lên OpenAI. Câu hỏi và tối đa 8 lượt trò chuyện gần nhất được gửi từ tab trình duyệt tới server/OpenAI, không lưu vào DB; request đặt `store=false`. Đừng nhập mật khẩu hoặc dữ liệu nhạy cảm. Link phòng được server đối chiếu lại với danh sách công khai trước khi hiển thị. Gợi ý AI có thể sai, cần xem lại trang chi tiết và hỏi chủ trọ trước khi quyết định.
 
-## 8. Kiểm thử PostgreSQL thật
+## 8. Nhắn tin trực tiếp
+
+Người thuê đăng nhập, mở trang chi tiết của phòng đã duyệt và đang công khai, rồi bấm **Nhắn tin cho chủ trọ**. Chủ trọ mở **Tin nhắn** ở menu để xem các cuộc trò chuyện với người quan tâm. Danh sách hiển thị tin mới nhất và số tin chưa đọc; mở cuộc trò chuyện để xem lịch sử, gửi trả lời và nhận tin mới tự động. Nếu tab trình duyệt bị ẩn, việc polling tạm dừng cho tới khi tab hiện lại.
+
+Mỗi cuộc trò chuyện gắn với một phòng, người thuê và chủ sở hữu của phòng. Cơ sở dữ liệu ngăn tạo hai cuộc trò chuyện cho cùng cặp phòng/người thuê; chỉ hai tài khoản tham gia xem được nội dung. Gửi tin và cập nhật trạng thái đã đọc cần CSRF. Nội dung được lưu dạng văn bản và hiển thị đã escape; tin rỗng, tin dài hơn 2.000 ký tự và gửi quá nhanh bị từ chối. Bài bị chặn hoặc lưu trữ giữ lịch sử ở chế độ chỉ đọc. Chức năng chỉ hỗ trợ văn bản, không gửi email hay tệp đính kèm.
+
+Migration `V8__direct_tenant_landlord_messages.sql` tạo bảng cuộc trò chuyện/tin nhắn, ràng buộc duy nhất cho cặp phòng/người thuê và chỉ mục đọc hộp thư/lịch sử. `./mvnw verify` kiểm tra luồng nhắn tin trên H2 in-memory; profile H2 mặc định không chạy Flyway. Trong lần cập nhật này `TEST_DB_URL` chưa được cấu hình và kết nối `psql` cần mật khẩu, nên chưa chạy V8 trên PostgreSQL. Chỉ chạy kiểm tra migration/ràng buộc trên database test riêng tên kết thúc `_test` theo mục kế tiếp; không chạy trên database vận hành.
+
+## 9. Kiểm thử PostgreSQL thật
 
 Tạo một database test **riêng và mới**, ví dụ `quanlyphongtro_test`, bằng tài khoản đã có quyền. Cấu hình các biến `TEST_DB_URL`, `TEST_DB_USERNAME`, `TEST_DB_PASSWORD` tại môi trường Terminal/Run Configuration riêng. URL phải có tên DB kết thúc `_test`; test resolver từ chối tên khác.
 
@@ -149,7 +158,7 @@ Lệnh này chạy migration và các test kế thừa luồng nghiệp vụ c�
 
 Nếu test PostgreSQL thất bại, giữ log `target/surefire-reports`, không tự bật baseline hoặc sửa checksum để bỏ qua lỗi. Những kiểm tra này chưa được chạy trong môi trường bàn giao; kết quả trên máy bạn mới xác nhận tính tương thích PostgreSQL 18.6.
 
-## 9. Cấu hình an toàn và giới hạn
+## 10. Cấu hình an toàn và giới hạn
 
 - Profile mặc định: Flyway tắt, Hibernate `validate`. Muốn dùng DB hiện tại phải xem schema, sao lưu và thiết kế migration phù hợp trước. Không dùng `ddl-auto=update/create/create-drop` trên DB thật.
 - Profile demo/test được tách biệt. H2 và các biến preview của môi trường kiểm thử không được đóng gói làm cấu hình vận hành.
@@ -160,7 +169,7 @@ Nếu test PostgreSQL thất bại, giữ log `target/surefire-reports`, không 
 - Email đăng nhập và role chưa cho tự đổi. Avatar là trường mở rộng chưa có màn upload. Bản đồ là liên kết mở bằng tọa độ tùy chọn.
 - Kiểm thử browser hiện đã kiểm tra các luồng chính, không phải pentest hoặc kiểm thử tải. Quản lý danh sách dùng cách truy vấn đơn giản phù hợp quy mô đồ án; tối ưu khi dữ liệu lớn là bước sau.
 
-## 10. Tài liệu trong gói
+## 11. Tài liệu trong gói
 
 - `docs/THIET_KE_DA_DUYET.md`: thiết kế Giai đoạn 1.
 - `docs/KIEN_TRUC_VA_NGHIEP_VU.md`: ánh xạ code và các điều chỉnh triển khai.
