@@ -72,6 +72,8 @@ public class SecurityConfig {
                     .hasRole("LANDLORD")
                     .requestMatchers("/tenant/**")
                     .hasRole("TENANT")
+                    .requestMatchers("/messages/**")
+                    .authenticated()
                     .anyRequest()
                     .authenticated())
         .formLogin(

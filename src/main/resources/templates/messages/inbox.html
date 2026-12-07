@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head}"></head>
+<body>
+<header th:replace="~{fragments/layout :: header}"></header>
+<main class="container">
+<div th:replace="~{fragments/layout :: notices}"></div>
+<div class="breadcrumbs"><a th:href="@{/dashboard}">Không gian của tôi</a> / Tin nhắn</div>
+<h1>Tin nhắn</h1>
+<p class="muted">Trao đổi trực tiếp giữa người thuê và chủ trọ về phòng.</p>
+<div class="empty" th:if="${conversations.isEmpty()}">Chưa có cuộc trò chuyện. Mở một phòng đang công khai để nhắn tin cho chủ trọ.</div>
+<section class="panel direct-inbox" aria-label="Danh sách cuộc trò chuyện" th:if="${!conversations.isEmpty()}">
+<article class="direct-inbox-item" th:each="item : ${conversations}">
+<div class="direct-inbox-heading">
+<div>
+<h2><a th:href="@{/messages/{id}(id=${item.conversationId})}" th:text="${item.roomTitle}"></a></h2>
+<p class="muted" th:text="${item.otherPartyName}"></p>
+</div>
+<span class="badge unread-count" th:if="${item.unreadCount > 0}" th:text="${item.unreadCount + ' tin chưa đọc'}"></span>
+</div>
+<p class="prewrap direct-preview" th:text="${item.latestMessage}"></p>
+<div class="direct-inbox-footer">
+<time class="muted" th:datetime="${item.latestAt}" th:text="${#temporals.format(item.latestAt, 'dd/MM/yyyy HH:mm')}"></time>
+<span class="muted" th:if="${item.readOnly}">Chỉ xem lịch sử</span>
+<a th:href="@{/messages/{id}(id=${item.conversationId})}">Mở cuộc trò chuyện</a>
+</div>
+</article>
+</section>
+</main>
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+<script th:src="@{/js/app.js}" defer></script>
+</body>
+</html>

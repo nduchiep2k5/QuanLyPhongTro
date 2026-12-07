@@ -67,6 +67,9 @@ class ApplicationFlowTest {
   @Autowired PaymentReminderJob paymentReminderJob;
   @Autowired VnPayPaymentService vnpayPayments;
   @Autowired VnPayPaymentAttemptRepository vnpayAttempts;
+  @Autowired DirectMessagingService directMessaging;
+  @Autowired DirectConversationRepository directConversations;
+  @Autowired DirectMessageRepository directMessages;
   @Autowired RentalService rentals;
   @Autowired TenantService tenants;
   @Autowired AdminService adminService;
@@ -969,5 +972,158 @@ class ApplicationFlowTest {
             "/admin/catalog",
             "/admin/report.csv"))
       mvc.perform(get(p).with(user(admin.getEmail()).roles("ADMIN"))).andExpect(status().isOk());
+  }
+
+  @Test
+  void directMessagesAreRestrictedToTheTenantAndRoomOwner() throws Exception {
+    Long conversationId = directMessaging.startForTenant(roomId, tenant.getId());
+    directMessaging.send(conversationId, tenant.getId(), "Xin chào chủ trọ");
+
+    mvc.perform(get("/messages/" + conversationId).with(user(tenant.getEmail()).roles("TENANT")))
+        .andExpect(status().isOk());
+    mvc.perform(get("/messages/" + conversationId).with(user(owner.getEmail()).roles("LANDLORD")))
+        .andExpect(status().isOk());
+    mvc.perform(get("/messages").with(user(tenant.getEmail()).roles("TENANT")))
+        .andExpect(status().isOk());
+    mvc.perform(get("/messages").with(user(owner.getEmail()).roles("LANDLORD")))
+        .andExpect(status().isOk());
+    mvc.perform(get("/messages/" + conversationId).with(user(otherTenant.getEmail()).roles("TENANT")))
+        .andExpect(status().isForbidden());
+    mvc.perform(get("/messages/" + conversationId).with(user(otherOwner.getEmail()).roles("LANDLORD")))
+        .andExpect(status().isForbidden());
+    mvc.perform(get("/messages/" + conversationId).with(user(admin.getEmail()).roles("ADMIN")))
+        .andExpect(status().isForbidden());
+    assertThatThrownBy(() -> directMessaging.startForTenant(roomId, owner.getId()))
+        .isInstanceOf(BusinessException.class);
+  }
+
+  @Test
+  void directMessageStartRequiresPublicListingAndExistingThreadsRemainAvailableWhenHidden() {
+    Long conversationId = directMessaging.startForTenant(roomId, tenant.getId());
+    listingService.action(roomId, owner.getId(), "hide");
+
+    assertThatThrownBy(() -> directMessaging.startForTenant(roomId, otherTenant.getId()))
+        .isInstanceOf(BusinessException.class);
+    assertThat(directMessaging.thread(conversationId, tenant.getId(), 0).readOnly()).isFalse();
+    directMessaging.send(conversationId, tenant.getId(), "Tôi vẫn muốn hỏi về phòng.");
+
+    var listing = listings.findByRoomId(roomId).orElseThrow();
+    listingService.moderate(roomId, admin.getId(), "block", "Kiểm tra bài bị chặn", listing.getVersion());
+    assertThat(directMessaging.thread(conversationId, tenant.getId(), 0).readOnly()).isTrue();
+    assertThatThrownBy(() -> directMessaging.send(conversationId, tenant.getId(), "Tin mới"))
+        .isInstanceOf(BusinessException.class);
+  }
+
+  @Test
+  void concurrentDirectConversationStartsUseTheUniqueRoomTenantPair() throws Exception {
+    int workers = 8;
+    var ready = new CountDownLatch(workers);
+    var start = new CountDownLatch(1);
+    var pool = Executors.newFixedThreadPool(workers);
+    try {
+      var tasks = new ArrayList<Future<Long>>();
+      for (int i = 0; i < workers; i++) {
+        tasks.add(
+            pool.submit(
+                () -> {
+                  ready.countDown();
+                  if (!start.await(10, TimeUnit.SECONDS)) throw new TimeoutException();
+                  return directMessaging.startForTenant(roomId, tenant.getId());
+                }));
+      }
+      assertThat(ready.await(10, TimeUnit.SECONDS)).isTrue();
+      start.countDown();
+      var ids = new HashSet<Long>();
+      for (var task : tasks) ids.add(task.get(20, TimeUnit.SECONDS));
+      assertThat(ids).hasSize(1);
+      assertThat(directConversations.countByRoomIdAndTenantId(roomId, tenant.getId())).isEqualTo(1);
+    } finally {
+      pool.shutdownNow();
+    }
+  }
+
+  @Test
+  void directMessagesValidateLengthTrackUnreadAndRenderTextSafely() throws Exception {
+    Long conversationId = directMessaging.startForTenant(roomId, tenant.getId());
+    assertThatThrownBy(() -> directMessaging.send(conversationId, tenant.getId(), " \n\t "))
+        .isInstanceOf(BusinessException.class);
+    assertThatThrownBy(() -> directMessaging.send(conversationId, tenant.getId(), "x".repeat(2001)))
+        .isInstanceOf(BusinessException.class);
+    directMessaging.send(conversationId, tenant.getId(), "x".repeat(2000));
+    var boundary = directMessages.findFirstByConversationIdOrderByIdDesc(conversationId).orElseThrow();
+    assertThat(boundary.getBody()).hasSize(2000);
+    directMessaging.markRead(conversationId, owner.getId(), boundary.getId());
+
+    String unsafeLookingText = "<script>alert('x')</script>";
+    directMessaging.send(conversationId, tenant.getId(), unsafeLookingText);
+    var sent = directMessages.findFirstByConversationIdOrderByIdDesc(conversationId).orElseThrow();
+    assertThat(directMessaging.landlordInbox(owner.getId()).getFirst().unreadCount()).isEqualTo(1);
+    assertThat(directMessaging.inbox(tenant.getId()).getFirst().unreadCount()).isZero();
+    directMessaging.markRead(conversationId, owner.getId(), sent.getId());
+    assertThat(directMessaging.landlordInbox(owner.getId()).getFirst().unreadCount()).isZero();
+    directMessaging.send(conversationId, owner.getId(), "Tôi sẽ phản hồi sớm.");
+    var reply = directMessages.findFirstByConversationIdOrderByIdDesc(conversationId).orElseThrow();
+    assertThat(directMessaging.inbox(tenant.getId()).getFirst().unreadCount()).isEqualTo(1);
+    directMessaging.markRead(conversationId, tenant.getId(), reply.getId());
+    assertThat(directMessaging.inbox(tenant.getId()).getFirst().unreadCount()).isZero();
+
+    mvc.perform(
+            get("/messages/" + conversationId)
+                .with(user(owner.getEmail()).roles("LANDLORD")))
+        .andExpect(status().isOk())
+        .andExpect(content().string(org.hamcrest.Matchers.containsString("&lt;script&gt;alert")))
+        .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("<script>alert"))));
+
+    mvc.perform(
+            post("/messages/" + conversationId + "/read")
+                .with(user(owner.getEmail()).roles("LANDLORD")))
+        .andExpect(status().isForbidden());
+    mvc.perform(
+            post("/messages/" + conversationId + "/send")
+                .with(user(tenant.getEmail()).roles("TENANT"))
+                .param("body", "Thiếu CSRF"))
+        .andExpect(status().isForbidden());
+  }
+
+  @Test
+  void directMessageStartAndSendRequireCsrfAndLogin() throws Exception {
+    mvc.perform(get("/rooms/" + roomId))
+        .andExpect(status().isOk())
+        .andExpect(content().string(org.hamcrest.Matchers.containsString("Đăng nhập để nhắn tin")));
+    mvc.perform(get("/rooms/" + roomId).with(user(tenant.getEmail()).roles("TENANT")))
+        .andExpect(status().isOk())
+        .andExpect(content().string(org.hamcrest.Matchers.containsString("Nhắn tin cho chủ trọ")));
+    mvc.perform(post("/messages/rooms/" + roomId).with(user(tenant.getEmail()).roles("TENANT")))
+        .andExpect(status().isForbidden());
+    mvc.perform(post("/messages/rooms/" + roomId).with(csrf()))
+        .andExpect(status().is3xxRedirection());
+    mvc.perform(
+            post("/messages/rooms/" + roomId)
+                .with(user(tenant.getEmail()).roles("TENANT"))
+                .with(csrf()))
+        .andExpect(status().is3xxRedirection());
+    assertThat(directConversations.countByRoomIdAndTenantId(roomId, tenant.getId())).isEqualTo(1);
+    Long conversationId = directConversations.findByRoomIdAndTenantId(roomId, tenant.getId()).orElseThrow().getId();
+    mvc.perform(
+            post("/messages/" + conversationId + "/send")
+                .with(user(tenant.getEmail()).roles("TENANT"))
+                .with(csrf())
+                .param("body", "Tin gửi qua biểu mẫu")
+                .param("senderId", owner.getId().toString()))
+        .andExpect(status().is3xxRedirection());
+    var saved = directMessages.findFirstByConversationIdOrderByIdDesc(conversationId).orElseThrow();
+    assertThat(saved.getSender().getId()).isEqualTo(tenant.getId());
+  }
+
+  @Test
+  void directMessagesApplyPerAccountSpamLimit() {
+    Long conversationId = directMessaging.startForTenant(roomId, tenant.getId());
+    for (int i = 0; i < 10; i++) directMessaging.send(conversationId, tenant.getId(), "Tin " + i);
+    assertThatThrownBy(() -> directMessaging.send(conversationId, tenant.getId(), "Tin vượt giới hạn"))
+        .isInstanceOf(BusinessException.class)
+        .satisfies(
+            error ->
+                assertThat(((BusinessException) error).getStatus())
+                    .isEqualTo(org.springframework.http.HttpStatus.TOO_MANY_REQUESTS));
   }
 }

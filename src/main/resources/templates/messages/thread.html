@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head}"></head>
+<body>
+<header th:replace="~{fragments/layout :: header}"></header>
+<main class="container">
+<div th:replace="~{fragments/layout :: notices}"></div>
+<div class="breadcrumbs"><a th:href="@{/messages}">Tin nhắn</a> / <span th:text="${thread.roomTitle}"></span></div>
+<section class="panel direct-thread"
+         th:attr="data-direct-thread=true,data-poll-url=@{/messages/{id}/updates(id=${thread.conversationId})},data-read-url=@{/messages/{id}/read(id=${thread.conversationId})},data-after-id=${thread.readThroughId},data-poll-enabled=${thread.newestPage}">
+<div class="direct-thread-heading">
+<div>
+<h1 th:text="${thread.roomTitle}"></h1>
+<p class="muted">Trò chuyện với <strong th:text="${thread.otherPartyName}"></strong></p>
+</div>
+<a class="button secondary" th:href="@{/messages}">Hộp thư</a>
+</div>
+<div class="notice" th:if="${thread.readOnly}">Bài đăng đã bị chặn hoặc lưu trữ. Bạn có thể xem lịch sử nhưng không thể gửi tin mới.</div>
+<div class="notice" id="direct-message-status" role="status" aria-live="polite"></div>
+<div class="direct-message-list" id="direct-message-list" role="log" aria-live="polite" aria-relevant="additions text">
+<article class="direct-message" th:each="message : ${thread.messages.content}" th:classappend="${message.mine ? 'mine' : 'theirs'}" th:attr="data-message-id=${message.id}">
+<div class="direct-message-meta">
+<strong th:text="${message.senderName}"></strong>
+<time class="muted" th:datetime="${message.createdAt}" th:text="${#temporals.format(message.createdAt, 'dd/MM/yyyy HH:mm')}"></time>
+</div>
+<p class="prewrap direct-message-body" th:text="${message.body}"></p>
+</article>
+<p class="muted" th:if="${thread.messages.empty}">Chưa có tin nhắn. Hãy bắt đầu cuộc trò chuyện.</p>
+</div>
+<nav class="pagination direct-pagination" aria-label="Lịch sử tin nhắn" th:if="${thread.messages.totalPages > 1}">
+<a th:if="${thread.messages.hasNext()}" th:href="@{/messages/{id}(id=${thread.conversationId},page=${thread.messages.number + 1})}">Tin cũ hơn</a>
+<span th:text="${'Trang ' + (thread.messages.number + 1) + ' / ' + thread.messages.totalPages}"></span>
+<a th:if="${thread.messages.hasPrevious()}" th:href="@{/messages/{id}(id=${thread.conversationId},page=${thread.messages.number - 1})}">Tin mới hơn</a>
+</nav>
+<form class="direct-message-form" th:if="${!thread.readOnly}" th:action="@{/messages/{id}/send(id=${thread.conversationId})}" method="post">
+<label for="direct-message-body">Tin nhắn</label>
+<textarea id="direct-message-body" name="body" rows="3" maxlength="2000" required placeholder="Nhập tin nhắn (tối đa 2.000 ký tự)"></textarea>
+<div class="direct-message-form-footer"><small class="muted">Không gửi thông tin nhạy cảm. Tin nhắn chỉ hiển thị cho hai bên.</small><button type="submit">Gửi tin nhắn</button></div>
+</form>
+</section>
+</main>
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+<script th:src="@{/js/app.js}" defer></script>
+<script th:src="@{/js/direct-messages.js}" defer></script>
+</body>
+</html>
