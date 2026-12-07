@@ -53,7 +53,7 @@
       <tfoot><tr><th colspan="3">Tổng cộng</th><th th:text="${statement.totalAmount + ' ₫'}"></th></tr></tfoot>
     </table></div>
     <p class="muted" th:text="${'Chỉ số điện: ' + statement.electricityStart + ' → ' + statement.electricityEnd + ' kWh · Nước: ' + statement.waterStart + ' → ' + statement.waterEnd + ' m³'}"></p>
-    <p class="muted" th:if="${statement.issuedAt != null}" th:text="${'Phát hành lúc: ' + statement.issuedAt}"></p>
+    <p class="muted" th:if="${statement.issuedAt != null}" th:text="${'Phát hành lúc: ' + statement.issuedAtDisplay}"></p>
   </article>
 
   <article class="panel" th:if="${ownerRoute and statement.status == 'DRAFT'}">
@@ -76,7 +76,7 @@
   <article class="panel" th:if="${statement.paidAt != null}">
     <h2>Đã xác nhận thu tiền</h2>
     <p th:text="${'Số tiền: ' + statement.paidAmount + ' ₫'}"></p>
-    <p th:text="${'Thời gian: ' + statement.paidAt}"></p>
+    <p th:text="${'Thời gian: ' + statement.paidAtDisplay}"></p>
     <p th:text="${'Người xác nhận: ' + statement.receivedBy}"></p>
   </article>
   <p class="muted">Bảng kê trong ứng dụng là chứng từ nội bộ, không phải hóa đơn VAT.</p>

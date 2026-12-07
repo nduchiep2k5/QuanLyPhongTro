@@ -15,6 +15,7 @@ import com.quanlyphongtro.repository.TenancyRepository;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.*;
+import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -26,6 +27,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 public class BillingService {
   private static final ZoneId ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
+  private static final DateTimeFormatter DISPLAY_TIME = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss");
   private static final BigDecimal MAX_MONEY = new BigDecimal("999999999999.99");
 
   private final TenancyRepository tenancies;
@@ -75,7 +77,9 @@ public class BillingService {
       BigDecimal serviceFeeAmount,
       BigDecimal totalAmount,
       Instant issuedAt,
+      String issuedAtDisplay,
       Instant paidAt,
+      String paidAtDisplay,
       BigDecimal paidAmount,
       String receivedBy,
       boolean owner) {}
@@ -294,9 +298,14 @@ public class BillingService {
         statement.getWaterEnd().subtract(statement.getWaterStart()), statement.getWaterPersonCount(),
         money.waterBillingMethod().name(), money.waterUnitPrice(), money.waterAmount(),
         money.rentUnitPrice(), money.rentAmount(), money.serviceFeeUnitPrice(), money.serviceFeeAmount(),
-        money.totalAmount(), statement.getIssuedAt(), statement.getPaidAt(),
+        money.totalAmount(), statement.getIssuedAt(), displayTime(statement.getIssuedAt()),
+        statement.getPaidAt(), displayTime(statement.getPaidAt()),
         statement.getPaidAmount(), statement.getReceivedBy() == null ? null : statement.getReceivedBy().getFullName(),
         owner);
+  }
+
+  private String displayTime(Instant time) {
+    return time == null ? null : DISPLAY_TIME.format(time.atZone(ZONE));
   }
 
   public static String paymentStatus(BillingStatement statement, LocalDate today) {
