@@ -4,7 +4,7 @@
 
 ## 1. Tình trạng bản bàn giao
 
-Đã xây dựng các luồng UC01–UC16: tài khoản, hồ sơ, tìm kiếm/chi tiết, yêu thích, yêu cầu thuê, bài đăng/kiểm duyệt, hồ sơ thuê, đánh giá, tài khoản quản trị, danh mục và thống kê CSV. Source được biên dịch và `verify` trên JDK 21; kiểm thử nghiệp vụ và browser dùng H2 độc lập. **Chưa chạy migration hoặc integration test trên PostgreSQL 18.6 thật**. Xem `docs/KET_QUA_KIEM_THU.md` để phân biệt phần đã chạy và phần còn cần kiểm tra.
+Đã xây dựng các luồng UC01–UC16: tài khoản, hồ sơ, tìm kiếm/chi tiết, yêu thích, yêu cầu thuê, bài đăng/kiểm duyệt, hồ sơ thuê, bảng kê tiền thuê theo tháng, đánh giá, tài khoản quản trị, danh mục và thống kê CSV. Source được biên dịch và `verify` trên JDK 21; kiểm thử nghiệp vụ và browser dùng H2 độc lập. **Chưa chạy migration hoặc integration test trên PostgreSQL 18.6 thật**. Xem `docs/KET_QUA_KIEM_THU.md` để phân biệt phần đã chạy và phần còn cần kiểm tra.
 
 H2 chỉ có scope test, không phải database vận hành và không được đóng gói trong JAR. Không tuyên bố bộ test H2 thay thế các partial unique index hoặc hành vi khóa của PostgreSQL.
 
@@ -92,6 +92,14 @@ Chủ trọ có thể nhập vĩ độ và kinh độ lấy từ bản đồ tro
 - **Quản trị:** quản lý tài khoản, duyệt/từ chối/chặn bài có lý do, quản lý danh mục, ẩn/khôi phục đánh giá, thống kê theo khoảng ngày và xuất CSV.
 - **Hủy thuê:** TENANT hủy khi yêu cầu còn PENDING. Sau ACCEPTED, chủ hủy giữ phòng trong Hồ sơ thuê nếu người thuê chưa nhận phòng. ACTIVE dùng quy trình kết thúc thuê, không hủy giữ.
 - **Sửa/xóa:** sửa nội dung bài đã duyệt cần duyệt lại và hủy yêu cầu đang chờ với lý do. Xóa phòng trên phạm vi bản này là lưu trữ, không xóa lịch sử thuê.
+
+### Bảng kê tiền thuê theo tháng
+
+Chủ trọ mở **Bảng kê tiền thuê** để tạo bản nháp cho hồ sơ ACTIVE, nhập kỳ tháng cùng chỉ số điện/nước đầu và cuối kỳ, rồi kiểm tra phép tính trước khi phát hành. Chỉ số cuối không được thấp hơn đầu; mỗi hồ sơ thuê chỉ có một bảng kê cho mỗi tháng. Nước dùng đơn giá theo m³ hoặc theo người tùy phương thức của bài đăng; với cách tính theo người, chỉ số nước vẫn được lưu để đối chiếu. Tiền phòng dùng giá đã chốt trong hồ sơ thuê.
+
+Lúc phát hành, ứng dụng chụp đơn giá, tiền phòng, điện, nước, phí dịch vụ và tổng tiền vào bảng kê. Bảng kê đã phát hành không thể sửa. Hạn thanh toán mặc định là ngày 5 tháng kế tiếp kỳ thu; trạng thái chưa thanh toán/quá hạn được suy ra từ hạn này, trạng thái đã thanh toán từ xác nhận thu. Chủ có thể ghi nhận tiền mặt khi đã thu đủ, kèm thời gian, số tiền và tài khoản xác nhận; xác nhận lần hai bị từ chối. Đây là chứng từ nội bộ, **không phải hóa đơn VAT**.
+
+Migration `V4__monthly_billing_statements.sql` thêm bảng kê, ràng buộc duy nhất theo hồ sơ/kỳ tháng và kiểm tra chỉ số, snapshot, khoản thu. Người thuê chỉ xem được bảng kê đã phát hành thuộc hồ sơ của mình; chủ trọ chỉ thao tác với phòng do mình sở hữu.
 
 ### Hợp đồng xác nhận trong ứng dụng
 

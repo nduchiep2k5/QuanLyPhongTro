@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head}"></head>
+<body>
+<header th:replace="~{fragments/layout :: header}"></header>
+<main class="container">
+  <div th:replace="~{fragments/layout :: notices}"></div>
+  <div class="page-heading">
+    <p class="eyebrow">THU TIỀN THUÊ</p>
+    <h1>Bảng kê tiền thuê</h1>
+    <p class="muted">Tạo bản nháp theo kỳ tháng, rà soát chỉ số và khoản tiền, rồi phát hành cho người thuê.</p>
+  </div>
+  <h2>Hồ sơ đang thuê</h2>
+  <div class="empty" th:if="${activeTenancies.isEmpty()}">Chưa có hồ sơ thuê đang hoạt động.</div>
+  <article class="panel" th:each="t : ${activeTenancies}">
+    <div class="section-heading">
+      <h3 th:text="${t.title}"></h3>
+      <span class="badge" th:text="${t.tenantName}"></span>
+    </div>
+    <p class="muted" th:text="${t.address}"></p>
+    <p th:text="${'Tiền phòng đã chốt: ' + t.rent + ' ₫/tháng'}"></p>
+    <form th:action="@{/landlord/billing/drafts}" method="post">
+      <input type="hidden" name="tenancyId" th:value="${t.id}">
+      <label>Kỳ tháng<input type="month" name="period" th:value="${defaultPeriod}" required></label>
+      <div class="grid">
+        <label>Điện đầu kỳ (kWh)<input type="number" name="electricityStart" min="0" step="0.001" required></label>
+        <label>Điện cuối kỳ (kWh)<input type="number" name="electricityEnd" min="0" step="0.001" required></label>
+        <label>Nước đầu kỳ (m³)<input type="number" name="waterStart" min="0" step="0.001" required></label>
+        <label>Nước cuối kỳ (m³)<input type="number" name="waterEnd" min="0" step="0.001" required></label>
+        <label th:if="${t.waterMethod == 'PER_PERSON'}">Số người tính nước
+          <input type="number" name="waterPersonCount" min="1" max="100" value="1" required>
+        </label>
+      </div>
+      <p class="muted" th:if="${t.waterMethod == 'PER_PERSON'}">Đơn giá nước áp dụng theo số người; chỉ số nước vẫn được lưu để đối chiếu.</p>
+      <button>Tạo bản nháp</button>
+    </form>
+  </article>
+
+  <h2>Bảng kê đã tạo</h2>
+  <div class="empty" th:if="${statements.isEmpty()}">Chưa có bảng kê.</div>
+  <article class="panel" th:each="s : ${statements}">
+    <div class="section-heading">
+      <h3 th:text="${s.title + ' · ' + s.period}"></h3>
+      <span class="badge" th:text="${@labels.get(s.status)}"></span>
+    </div>
+    <p th:text="${'Người thuê: ' + s.tenantName + ' · Tổng: ' + s.totalAmount + ' ₫'}"></p>
+    <p class="muted" th:if="${s.dueDate != null}" th:text="${'Hạn thanh toán: ' + s.dueDate}"></p>
+    <a class="button secondary" th:href="@{/landlord/billing/{id}(id=${s.id})}">Mở bảng kê</a>
+  </article>
+  <p class="muted">Bảng kê trong ứng dụng là chứng từ nội bộ, không phải hóa đơn VAT. Hạn thanh toán mặc định là ngày 5 tháng kế tiếp kỳ thu.</p>
+</main>
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+<script th:src="@{/js/app.js}" defer></script>
+</body>
+</html>
