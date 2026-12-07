@@ -16,7 +16,7 @@ create table rental_contract_versions (
  contract_id bigint not null references rental_contracts(id) on delete restrict,
  version_number integer not null check (version_number > 0),
  content text not null,
- content_sha256 varchar(64) not null,
+ content_sha256 char(64) not null,
  created_by_id bigint not null references accounts(id) on delete restrict,
  unique (contract_id, version_number)
 );
@@ -28,12 +28,10 @@ create table rental_contract_signatures (
  version bigint not null default 0,
  contract_version_id bigint not null references rental_contract_versions(id) on delete restrict,
  signer_account_id bigint not null references accounts(id) on delete restrict,
- signer_name varchar(120) not null,
- signer_email varchar(254) not null,
  signer_role varchar(20) not null check (signer_role in ('LANDLORD','TENANT')),
  signed_at timestamptz not null,
  reauthenticated_at timestamptz not null,
- content_sha256 varchar(64) not null,
+ content_sha256 char(64) not null,
  authentication_method varchar(30) not null check (authentication_method = 'PASSWORD'),
  confirmation_text varchar(255) not null,
  unique (contract_version_id, signer_role),
@@ -47,7 +45,6 @@ create function reject_contract_audit_mutation() returns trigger
 language plpgsql as $$
 begin
   raise exception 'Contract versions and signature events are immutable';
-  return old;
 end;
 $$;
 
