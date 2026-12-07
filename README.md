@@ -93,6 +93,14 @@ Chủ trọ có thể nhập vĩ độ và kinh độ lấy từ bản đồ tro
 - **Hủy thuê:** TENANT hủy khi yêu cầu còn PENDING. Sau ACCEPTED, chủ hủy giữ phòng trong Hồ sơ thuê nếu người thuê chưa nhận phòng. ACTIVE dùng quy trình kết thúc thuê, không hủy giữ.
 - **Sửa/xóa:** sửa nội dung bài đã duyệt cần duyệt lại và hủy yêu cầu đang chờ với lý do. Xóa phòng trên phạm vi bản này là lưu trữ, không xóa lịch sử thuê.
 
+### Hợp đồng xác nhận trong ứng dụng
+
+Với hồ sơ thuê được chấp nhận đang giữ phòng hoặc đang thuê, chủ trọ có thể tạo bản nháp từ mã/địa chỉ phòng, thông tin hai bên, ngày dự kiến, tiền thuê và tiền cọc đã chốt trong hồ sơ. Chủ trọ có thể lưu nội dung đã chỉnh thành phiên bản mới; các phiên bản cũ và xác nhận ký cũ được giữ bất biến. Cả hai bên xem cùng nội dung và hash SHA-256 của phiên bản hiện tại.
+
+Mỗi bên xác nhận riêng bằng tài khoản của mình, nhập lại mật khẩu hiện tại và chọn ô xác nhận đã đọc. Hệ thống lưu tài khoản, vai trò, thời điểm ký/xác thực, phiên bản và hash. Chỉ sau khi cả hai ký mới tải được bản cuối cùng dạng TXT kèm dấu vết xác nhận. Nội dung xác nhận trong ứng dụng **không phải chữ ký số được chứng thực**; chưa tích hợp nhà cung cấp chữ ký số.
+
+Migration `V2__online_contracts.sql` tạo các bảng phiên bản và sự kiện ký append-only; `V3__contract_signer_identity_snapshots.sql` bổ sung snapshot tên/email người ký và chuẩn hóa kiểu cột hash. V2 được giữ nguyên checksum sau khi đã áp dụng; không chạy `flyway repair`. Các migration không tự tạo hợp đồng cho hồ sơ thuê cũ. Profile demo bật Flyway nên áp dụng migration khi khởi động. Với database hiện có ở profile mặc định, Flyway đang tắt: cần sao lưu, kiểm tra đúng schema rồi mới bật `MIGRATIONS_ENABLED=true` để áp dụng migration. Chủ trọ có thể bắt đầu hợp đồng cho hồ sơ cũ vẫn đang ở trạng thái được chấp nhận và đang giữ/đang thuê; hồ sơ đã kết thúc hoặc hủy vẫn giữ nguyên và không thể tạo hợp đồng mới. Các thao tác nhận phòng, hủy giữ và kết thúc thuê hiện hữu không phụ thuộc vào hợp đồng.
+
 ## 6. Khôi phục mật khẩu
 
 Profile demo dùng hộp thư local: gửi từ trang Quên mật khẩu rồi người trình diễn mở file mới trong `UPLOAD_DIR/mailbox` để đọc link. **Thư mục này không có endpoint web**, không nằm trong static và không được commit. Token hết hạn sau 15 phút, một lần; DB chỉ giữ hash. Đây là cách demo khi không có dịch vụ mail, không phải tính năng cho khách xem token.
@@ -123,7 +131,7 @@ Nếu test PostgreSQL thất bại, giữ log `target/surefire-reports`, không 
 - Profile demo/test được tách biệt. H2 và các biến preview của môi trường kiểm thử không được đóng gói làm cấu hình vận hành.
 - Ảnh tối đa 10/phòng, 5 MB/ảnh, 20 triệu pixel; chấp nhận JPEG/PNG, chuyển thành PNG; ảnh bài ẩn/chặn chỉ chủ sở hữu và ADMIN xem được.
 - Password BCrypt, login session, CSRF, kiểm tra ownership, kiểm tra account bị khóa mỗi request; không dùng JWT vì đây là website server-render.
-- Bản đầu không thu CCCD/ngân hàng, không ký hợp đồng điện tử, không tạo hóa đơn/thu tiền. Thống kê là hoạt động hệ thống, không phải doanh thu thực thu.
+- Không thu CCCD/ngân hàng, không tích hợp chữ ký số được chứng thực, không tạo hóa đơn/thu tiền. Hợp đồng lưu xác nhận trong ứng dụng, không phải xác nhận pháp lý từ nhà cung cấp chữ ký số. Thống kê là hoạt động hệ thống, không phải doanh thu thực thu.
 - Quy trình thuê một phòng vật lý có một người đại diện, không quản lý nhiều hợp đồng đang hoạt động hoặc nhiều đợt đặt trước cùng lúc.
 - Email đăng nhập và role chưa cho tự đổi. Avatar là trường mở rộng chưa có màn upload. Bản đồ là liên kết mở bằng tọa độ tùy chọn.
 - Kiểm thử browser hiện đã kiểm tra các luồng chính, không phải pentest hoặc kiểm thử tải. Quản lý danh sách dùng cách truy vấn đơn giản phù hợp quy mô đồ án; tối ưu khi dữ liệu lớn là bước sau.

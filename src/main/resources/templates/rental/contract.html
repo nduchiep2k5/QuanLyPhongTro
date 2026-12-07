@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head}"></head>
+<body>
+<header th:replace="~{fragments/layout :: header}"></header>
+<main class="container">
+<div th:replace="~{fragments/layout :: notices}"></div>
+<div class="page-heading">
+<p class="eyebrow">HỒ SƠ THUÊ <span th:text="${contractPage.tenancyId}"></span></p>
+<h1>Hợp đồng thuê phòng</h1>
+<p class="muted" th:text="${'Trạng thái hồ sơ: ' + @labels.get(contractPage.tenancyStatus)}"></p>
+</div>
+
+<article class="panel" th:if="${contractPage.current == null}">
+<h2>Chưa có hợp đồng</h2>
+<p th:if="${contractPage.owner and contractPage.eligible}">Hồ sơ thuê vẫn giữ nguyên như trước. Tạo bản nháp sẽ lấy thông tin đã chốt trong hồ sơ, gồm phòng, hai bên, tiền thuê và tiền cọc.</p>
+<p th:if="${!contractPage.owner and contractPage.eligible}">Hồ sơ này chưa có hợp đồng. Chủ trọ có thể tạo bản nháp để hai bên cùng xem.</p>
+<p th:if="${!contractPage.eligible}">Hồ sơ cũ hoặc đã kết thúc không tự được chuyển thành hợp đồng. Chức năng tạo hợp đồng chỉ áp dụng cho hồ sơ đã được chấp nhận đang giữ phòng hoặc đang thuê.</p>
+<form th:if="${contractPage.owner and contractPage.eligible}" th:action="@{/landlord/tenancies/{id}/contract/draft(id=${contractPage.tenancyId})}" method="post">
+<button>Tạo bản nháp từ hồ sơ thuê</button>
+</form>
+</article>
+
+<th:block th:if="${contractPage.current != null}">
+<article class="panel">
+<div class="section-heading">
+<h2 th:text="${'Phiên bản ' + contractPage.current.number}"></h2>
+<span class="badge" th:text="${contractPage.current.fullySigned() ? 'Đã xác nhận bởi cả hai bên' : 'Chờ xác nhận'}"></span>
+</div>
+<p>Hai bên xem cùng nội dung của phiên bản này. Mã băm SHA-256:</p>
+<p><code th:text="${contractPage.current.contentSha256}"></code></p>
+<p class="muted" th:text="${'Tạo bởi ' + contractPage.current.createdBy + ' · ' + contractPage.current.createdAt}"></p>
+<pre class="contract-content prewrap" th:text="${contractPage.current.content}"></pre>
+<p class="muted">Xác nhận trong ứng dụng yêu cầu nhập lại mật khẩu và lưu tài khoản, thời điểm, phiên bản cùng mã băm. Đây không phải chữ ký số được chứng thực.</p>
+
+<h3>Trạng thái xác nhận</h3>
+<p th:if="${contractPage.current.signatures.isEmpty()}">Chưa bên nào xác nhận phiên bản này.</p>
+<div class="panel" th:each="s : ${contractPage.current.signatures}">
+<strong th:text="${s.role == 'LANDLORD' ? 'Chủ trọ' : 'Người thuê'}"></strong>
+<span th:text="${' · ' + s.signerName + ' (' + s.signerEmail + ')'}"></span>
+<p th:text="${'Đã xác nhận: ' + s.signedAt + ' · Xác thực lại: ' + s.reauthenticatedAt}"></p>
+<p th:text="${'Cách xác thực: nhập lại mật khẩu · Hash nội dung: ' + s.contentSha256}"></p>
+</div>
+
+<a class="button secondary" th:if="${contractPage.current.fullySigned() and contractPage.owner}" th:href="@{/landlord/tenancies/{id}/contract/versions/{version}/download(id=${contractPage.tenancyId},version=${contractPage.current.number})}">Tải hợp đồng đã xác nhận</a>
+<a class="button secondary" th:if="${contractPage.current.fullySigned() and !contractPage.owner}" th:href="@{/tenant/tenancies/{id}/contract/versions/{version}/download(id=${contractPage.tenancyId},version=${contractPage.current.number})}">Tải hợp đồng đã xác nhận</a>
+</article>
+
+<article class="panel" th:if="${contractPage.owner and contractPage.eligible}">
+<h2>Tạo phiên bản mới</h2>
+<p>Không sửa bản cũ. Lưu nội dung khác sẽ tạo phiên bản mới, giữ nguyên lịch sử và yêu cầu cả hai bên xác nhận lại.</p>
+<form th:action="@{/landlord/tenancies/{id}/contract/revisions(id=${contractPage.tenancyId})}" th:object="${draftForm}" method="post">
+<label>Nội dung hợp đồng<textarea th:field="*{content}" rows="20" maxlength="50000" required></textarea></label>
+<small class="field-error" th:if="${#fields.hasErrors('content')}" th:errors="*{content}"></small>
+<button>Lưu thành phiên bản mới</button>
+</form>
+</article>
+
+<article class="panel" th:if="${contractPage.eligible and contractPage.owner and !contractPage.current.signedBy('LANDLORD')}">
+<h2>Xác nhận của chủ trọ</h2>
+<form th:action="@{/landlord/tenancies/{id}/contract/sign(id=${contractPage.tenancyId})}" th:object="${signatureForm}" method="post">
+<input type="hidden" th:field="*{versionNumber}">
+<input type="hidden" th:field="*{contentSha256}">
+<label>Mật khẩu hiện tại<input type="password" th:field="*{currentPassword}" autocomplete="current-password" maxlength="72" required></label>
+<label class="check"><input type="checkbox" th:field="*{confirmed}" required> Tôi đã đọc phiên bản này, kiểm tra mã băm và đồng ý xác nhận.</label>
+<button>Xác nhận hợp đồng phiên bản hiện tại</button>
+</form>
+</article>
+<article class="panel" th:if="${contractPage.eligible and !contractPage.owner and !contractPage.current.signedBy('TENANT')}">
+<h2>Xác nhận của người thuê</h2>
+<form th:action="@{/tenant/tenancies/{id}/contract/sign(id=${contractPage.tenancyId})}" th:object="${signatureForm}" method="post">
+<input type="hidden" th:field="*{versionNumber}">
+<input type="hidden" th:field="*{contentSha256}">
+<label>Mật khẩu hiện tại<input type="password" th:field="*{currentPassword}" autocomplete="current-password" maxlength="72" required></label>
+<label class="check"><input type="checkbox" th:field="*{confirmed}" required> Tôi đã đọc phiên bản này, kiểm tra mã băm và đồng ý xác nhận.</label>
+<button>Xác nhận hợp đồng phiên bản hiện tại</button>
+</form>
+</article>
+
+<details class="panel" th:each="v : ${contractPage.history}" th:if="${v.number != contractPage.current.number}">
+<summary th:text="${'Phiên bản ' + v.number + (v.fullySigned() ? ' · đã được hai bên xác nhận' : ' · chưa đủ xác nhận')}"></summary>
+<p><code th:text="${v.contentSha256}"></code></p>
+<pre class="contract-content prewrap" th:text="${v.content}"></pre>
+<div th:each="s : ${v.signatures}">
+<p th:text="${(s.role == 'LANDLORD' ? 'Chủ trọ: ' : 'Người thuê: ') + s.signerName + ' · ' + s.signedAt + ' · ' + s.contentSha256}"></p>
+</div>
+<a class="button secondary" th:if="${v.fullySigned() and contractPage.owner}" th:href="@{/landlord/tenancies/{id}/contract/versions/{version}/download(id=${contractPage.tenancyId},version=${v.number})}">Tải phiên bản đã xác nhận</a>
+<a class="button secondary" th:if="${v.fullySigned() and !contractPage.owner}" th:href="@{/tenant/tenancies/{id}/contract/versions/{version}/download(id=${contractPage.tenancyId},version=${v.number})}">Tải phiên bản đã xác nhận</a>
+</details>
+</th:block>
+
+<p><a class="button secondary" th:if="${contractPage.owner}" th:href="@{/landlord/tenancies}">Quay lại hồ sơ thuê</a>
+<a class="button secondary" th:unless="${contractPage.owner}" th:href="@{/tenant/tenancies}">Quay lại hồ sơ thuê</a></p>
+</main>
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+<script th:src="@{/js/app.js}" defer></script>
+</body>
+</html>

@@ -115,7 +115,7 @@ public class RentalService {
       boolean maintenance) {
     Long roomId = tenancies.roomIdFor(tenancyId).orElseThrow(AccessService::missing);
     var room = rooms.lock(roomId).orElseThrow();
-    var t = tenancies.findById(tenancyId).orElseThrow();
+    var t = tenancies.lockById(tenancyId).orElseThrow();
     access.owner(room, owner);
     switch (action) {
       case "receive" -> {

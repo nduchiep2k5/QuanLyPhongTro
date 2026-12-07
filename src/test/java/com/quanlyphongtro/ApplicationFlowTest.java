@@ -55,6 +55,7 @@ class ApplicationFlowTest {
   @Autowired AuthService auth;
   @Autowired ListingService listingService;
   @Autowired RoomQueryService query;
+  @Autowired RentalContractService contractService;
   @Autowired RentalService rentals;
   @Autowired TenantService tenants;
   @Autowired AdminService adminService;
@@ -398,6 +399,118 @@ class ApplicationFlowTest {
         .doesNotContainAnyElementsOf(second.getContent().stream().map(v -> v.id()).toList());
     assertThat(geoSearch(new BigDecimal("1"), new BigDecimal("3000000"), "Phú Thọ",
         base.getCategory().getId(), "nearest", 0).getTotalElements()).isZero();
+  }
+
+  @Test
+  void contractNeedsBothPartiesReauthenticationAndPreventsDuplicateSigning() {
+    Long tenancyId = acceptedContractTenancy();
+    var draft = contractService.createDraft(tenancyId, owner.getId());
+    assertThat(draft.current().number()).isEqualTo(1);
+    assertThat(draft.current().content()).contains("2500000", "BÊN CHO THUÊ", "BÊN THUÊ");
+    assertThatThrownBy(() -> contractService.view(tenancyId, otherTenant.getId(), Role.TENANT))
+        .isInstanceOf(BusinessException.class);
+
+    var wrongPassword = contractSignature("WrongPassword123", draft.current());
+    assertThatThrownBy(() -> contractService.sign(tenancyId, owner.getId(), Role.LANDLORD, wrongPassword))
+        .isInstanceOf(BusinessException.class);
+    assertThatThrownBy(() -> contractService.sign(
+        tenancyId, otherTenant.getId(), Role.TENANT, contractSignature("DemoPassword123", draft.current())))
+        .isInstanceOf(BusinessException.class);
+
+    contractService.sign(tenancyId, owner.getId(), Role.LANDLORD, contractSignature("DemoPassword123", draft.current()));
+    var afterOwner = contractService.view(tenancyId, tenant.getId(), Role.TENANT);
+    assertThat(afterOwner.current().fullySigned()).isFalse();
+    assertThat(afterOwner.current().signatures()).extracting(s -> s.role()).containsExactly("LANDLORD");
+    contractService.sign(tenancyId, tenant.getId(), Role.TENANT, contractSignature("DemoPassword123", afterOwner.current()));
+    var complete = contractService.view(tenancyId, tenant.getId(), Role.TENANT);
+    assertThat(complete.current().fullySigned()).isTrue();
+    assertThat(complete.current().signatures()).extracting(s -> s.role())
+        .containsExactlyInAnyOrder("LANDLORD", "TENANT");
+    assertThatThrownBy(() -> contractService.sign(
+        tenancyId, tenant.getId(), Role.TENANT, contractSignature("DemoPassword123", complete.current())))
+        .isInstanceOf(BusinessException.class);
+
+    var file = contractService.download(tenancyId, 1, owner.getId(), Role.LANDLORD);
+    assertThat(new String(file.content(), java.nio.charset.StandardCharsets.UTF_8))
+        .contains(complete.current().contentSha256(), "xác nhận trong ứng dụng", "LANDLORD", "TENANT");
+    assertThatThrownBy(() -> contractService.download(tenancyId, 1, otherTenant.getId(), Role.TENANT))
+        .isInstanceOf(BusinessException.class);
+  }
+
+  @Test
+  void contractRevisionKeepsSignedVersionAndRequiresNewSignatures() {
+    Long tenancyId = acceptedContractTenancy();
+    var first = contractService.createDraft(tenancyId, owner.getId()).current();
+    contractService.sign(tenancyId, owner.getId(), Role.LANDLORD, contractSignature("DemoPassword123", first));
+    contractService.sign(tenancyId, tenant.getId(), Role.TENANT, contractSignature("DemoPassword123", first));
+
+    String revisedText = first.content() + "\nĐiều khoản bổ sung đã được hai bên rà soát.";
+    var afterEdit = contractService.createRevision(tenancyId, owner.getId(), revisedText);
+    assertThat(afterEdit.current().number()).isEqualTo(2);
+    assertThat(afterEdit.current().content()).isEqualTo(revisedText);
+    assertThat(afterEdit.current().contentSha256()).isNotEqualTo(first.contentSha256());
+    assertThat(afterEdit.current().signatures()).isEmpty();
+    var archived = afterEdit.history().stream().filter(v -> v.number() == 1).findFirst().orElseThrow();
+    assertThat(archived.content()).isEqualTo(first.content());
+    assertThat(archived.contentSha256()).isEqualTo(first.contentSha256());
+    assertThat(archived.fullySigned()).isTrue();
+    assertThatThrownBy(() -> contractService.sign(
+        tenancyId, tenant.getId(), Role.TENANT, contractSignature("DemoPassword123", first)))
+        .isInstanceOf(BusinessException.class);
+    assertThat(contractService.download(tenancyId, 1, tenant.getId(), Role.TENANT).filename())
+        .contains("-v1.txt");
+  }
+
+  @Test
+  void legacyTenanciesRemainUnchangedUntilOwnerExplicitlyStartsContract() {
+    Long tenancyId = acceptedContractTenancy();
+    var oldRecord = contractService.view(tenancyId, owner.getId(), Role.LANDLORD);
+    assertThat(oldRecord.current()).isNull();
+    assertThat(oldRecord.eligible()).isTrue();
+
+    var tenancy = tenancies.findById(tenancyId).orElseThrow();
+    rentals.tenancy(tenancyId, owner.getId(), "receive", RentalService.today(), "", false);
+    assertThat(tenancies.findById(tenancyId).orElseThrow().getStatus()).isEqualTo(TenancyStatus.ACTIVE);
+    var explicitDraft = contractService.createDraft(tenancyId, owner.getId());
+    assertThat(explicitDraft.current().content()).contains(tenancy.getRoomAddressSnapshot());
+  }
+
+  @Test
+  void completedLegacyTenancyCannotBeSilentlyConvertedToContract() {
+    Long tenancyId = acceptedContractTenancy();
+    var tenancy = tenancies.findById(tenancyId).orElseThrow();
+    tenancy.setStatus(TenancyStatus.COMPLETED);
+    tenancies.save(tenancy);
+    assertThat(contractService.view(tenancyId, owner.getId(), Role.LANDLORD).current()).isNull();
+    assertThatThrownBy(() -> contractService.createDraft(tenancyId, owner.getId()))
+        .isInstanceOf(BusinessException.class);
+  }
+
+  @Test
+  void contractPagesRenderForBothParticipants() throws Exception {
+    Long tenancyId = acceptedContractTenancy();
+    mvc.perform(get("/landlord/tenancies/" + tenancyId + "/contract")
+            .with(user(owner.getEmail()).roles("LANDLORD")))
+        .andExpect(status().isOk());
+    mvc.perform(get("/tenant/tenancies/" + tenancyId + "/contract")
+            .with(user(tenant.getEmail()).roles("TENANT")))
+        .andExpect(status().isOk());
+  }
+
+  private Long acceptedContractTenancy() {
+    Long requestId = send(tenant);
+    rentals.decide(requestId, owner.getId(), true, "");
+    return tenancies.findByRequestId(requestId).orElseThrow().getId();
+  }
+
+  private Forms.ContractSignature contractSignature(
+      String password, RentalContractService.VersionView version) {
+    var form = new Forms.ContractSignature();
+    form.setCurrentPassword(password);
+    form.setConfirmed(true);
+    form.setVersionNumber(version.number());
+    form.setContentSha256(version.contentSha256());
+    return form;
   }
 
   private org.springframework.data.domain.Page<com.quanlyphongtro.dto.Views.RoomCard> geoSearch(
