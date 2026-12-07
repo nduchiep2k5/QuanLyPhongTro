@@ -1,7 +1,9 @@
 package com.quanlyphongtro.repository;
 
 import com.quanlyphongtro.entity.BillingStatement;
+import com.quanlyphongtro.enums.BillingStatementStatus;
 import jakarta.persistence.LockModeType;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.*;
@@ -14,6 +16,9 @@ public interface BillingStatementRepository extends JpaRepository<BillingStateme
       Long tenancyId, java.time.LocalDate periodStart, Long statementId);
 
   List<BillingStatement> findByTenancyRoomLandlordIdOrderByPeriodStartDescCreatedAtDesc(Long id);
+
+  List<BillingStatement> findByStatusAndPaidAtIsNullAndDueDateLessThanEqual(
+      BillingStatementStatus status, LocalDate dueDate);
 
   List<BillingStatement> findByTenancyTenantIdAndStatusOrderByPeriodStartDescCreatedAtDesc(
       Long tenantId, com.quanlyphongtro.enums.BillingStatementStatus status);
