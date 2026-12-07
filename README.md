@@ -107,6 +107,16 @@ Migration `V4__monthly_billing_statements.sql` thêm bảng kê, ràng buộc du
 
 Migration `V6__payment_reminders.sql` tạo thông báo thanh toán, khóa duy nhất theo bảng kê/mốc và trạng thái thử gửi email.
 
+#### Thanh toán VNPAY Sandbox
+
+Tích hợp theo tài liệu PAY hiện hành của VNPAY (API `2.1.0`) và chỉ dùng cổng Sandbox. Khi bật `VNPAY_ENABLED=true`, cấu hình `VNPAY_TMN_CODE` và `VNPAY_HASH_SECRET` bằng thông tin merchant Sandbox; giữ secret trong môi trường chạy hoặc secret manager, không đưa vào Git. Ứng dụng tạo mã tham chiếu duy nhất, lấy số tiền từ bảng kê đã phát hành trong database, lưu lần thử trước khi chuyển người thuê sang cổng Sandbox và ký tham số bằng HMAC-SHA512. Không thu thập hoặc lưu số thẻ/OTP.
+
+Đặt `APP_BASE_URL` thành URL HTTPS công khai của ứng dụng. Đăng ký URL IPN `${APP_BASE_URL}/vnpay/ipn` trong cấu hình merchant VNPAY Sandbox; URL return là `${APP_BASE_URL}/tenant/billing/vnpay-return`. VNPAY yêu cầu IPN dùng HTTPS và GET. Chỉ đúng GET `/vnpay/ipn` được cho phép truy cập không đăng nhập; CSRF vẫn bật cho các POST của ứng dụng. Return URL chỉ đọc và hiển thị trạng thái đã lưu, chỉ IPN hợp lệ mới xác nhận thanh toán hóa đơn.
+
+Muốn thử end-to-end cần tài khoản merchant Sandbox và một IPN URL HTTPS có thể truy cập từ máy chủ VNPAY. Profile test dùng mã merchant/secret giả lập trong `application-test.properties` và không gọi cổng VNPAY thật. Migration `V7__vnpay_payment_attempts.sql` tạo bảng lần thử giao dịch và phân biệt phương thức CASH/VNPAY trên hóa đơn đã trả.
+
+Tài liệu: [Kết nối Cổng thanh toán VNPAY — PAY](https://sandbox.vnpayment.vn/apis/docs/thanh-toan-pay/pay.html).
+
 ### Hợp đồng xác nhận trong ứng dụng
 
 Với hồ sơ thuê được chấp nhận đang giữ phòng hoặc đang thuê, chủ trọ có thể tạo bản nháp từ mã/địa chỉ phòng, thông tin hai bên, ngày dự kiến, tiền thuê và tiền cọc đã chốt trong hồ sơ. Chủ trọ có thể lưu nội dung đã chỉnh thành phiên bản mới; các phiên bản cũ và xác nhận ký cũ được giữ bất biến. Cả hai bên xem cùng nội dung và hash SHA-256 của phiên bản hiện tại.

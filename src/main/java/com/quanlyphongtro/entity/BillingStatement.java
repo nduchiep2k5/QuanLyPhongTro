@@ -1,6 +1,7 @@
 package com.quanlyphongtro.entity;
 
 import com.quanlyphongtro.enums.BillingStatementStatus;
+import com.quanlyphongtro.enums.PaymentMethod;
 import com.quanlyphongtro.enums.WaterBillingMethod;
 import jakarta.persistence.*;
 import java.math.BigDecimal;
@@ -84,6 +85,10 @@ public class BillingStatement extends BaseEntity {
 
   @Column(precision = 14, scale = 2)
   private BigDecimal paidAmount;
+
+  @Enumerated(EnumType.STRING)
+  @Column(length = 20)
+  private PaymentMethod paymentMethod;
 
   @ManyToOne(fetch = FetchType.LAZY)
   private Account receivedBy;

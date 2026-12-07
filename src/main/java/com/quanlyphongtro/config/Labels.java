@@ -35,7 +35,12 @@ public class Labels {
           Map.entry("DUE_TODAY", "Đến hạn hôm nay"),
           Map.entry("NOT_CONFIGURED", "Chưa bật SMTP"),
           Map.entry("SENT", "Đã gửi email"),
-          Map.entry("FAILED", "Email lỗi, sẽ thử lại"),
+          Map.entry("FAILED", "Giao dịch thất bại"),
+          Map.entry("SUCCEEDED", "Thanh toán thành công"),
+          Map.entry("EXPIRED", "Hết hạn chờ thanh toán"),
+          Map.entry("DUPLICATE", "Đã có thanh toán trước đó"),
+          Map.entry("VNPAY", "VNPAY Sandbox"),
+          Map.entry("CASH", "Tiền mặt"),
           Map.entry("VISIBLE", "Đang hiển thị"),
           Map.entry("HIDDEN", "Đã ẩn"),
           Map.entry("DELETED", "Đã xóa"));

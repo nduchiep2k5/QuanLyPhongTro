@@ -4,6 +4,7 @@ import com.quanlyphongtro.enums.AccountStatus;
 import com.quanlyphongtro.repository.AccountRepository;
 import com.quanlyphongtro.security.*;
 import org.springframework.context.annotation.*;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.core.session.*;
 import org.springframework.security.core.userdetails.*;
@@ -62,6 +63,8 @@ public class SecurityConfig {
                         "/api/chat",
                         "/api/geocoding/locations",
                         "/error")
+                    .permitAll()
+                    .requestMatchers(HttpMethod.GET, "/vnpay/ipn")
                     .permitAll()
                     .requestMatchers("/admin/**")
                     .hasRole("ADMIN")

@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head}"></head>
+<body>
+<header th:replace="~{fragments/layout :: header}"></header>
+<main class="container">
+  <div class="page-heading">
+    <p class="eyebrow">VNPAY SANDBOX</p>
+    <h1>Kết quả chuyển hướng</h1>
+    <p th:text="${result.message}"></p>
+    <p class="muted" th:if="${result.verified}" th:text="${'Trạng thái ghi nhận: ' + @labels.get(result.status)}"></p>
+    <p class="muted">Trang này không cập nhật trạng thái hóa đơn. Hệ thống chỉ xác nhận thanh toán từ IPN máy chủ VNPAY.</p>
+  </div>
+  <a class="button secondary" th:if="${result.statementId != null}"
+     th:href="@{/tenant/billing/{id}(id=${result.statementId})}">Quay lại bảng kê</a>
+  <a class="button secondary" th:unless="${result.statementId != null}" th:href="@{/tenant/billing}">Danh sách bảng kê</a>
+</main>
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+<script th:src="@{/js/app.js}" defer></script>
+</body>
+</html>

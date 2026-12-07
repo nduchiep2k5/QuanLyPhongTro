@@ -73,11 +73,31 @@
       <button>Ghi nhận đã thu</button>
     </form>
   </article>
+  <article class="panel" th:if="${not ownerRoute and statement.status != 'PAID' and vnpayEnabled}">
+    <h2>Thanh toán trực tuyến</h2>
+    <p>Thanh toán số tiền đã chốt trong bảng kê qua VNPAY Sandbox. Kết quả chỉ được xác nhận sau IPN từ VNPAY.</p>
+    <form th:action="@{/tenant/billing/{id}/vnpay(id=${statement.id})}" method="post">
+      <button>Thanh toán qua VNPAY Sandbox</button>
+    </form>
+  </article>
   <article class="panel" th:if="${statement.paidAt != null}">
     <h2>Đã xác nhận thu tiền</h2>
     <p th:text="${'Số tiền: ' + statement.paidAmount + ' ₫'}"></p>
     <p th:text="${'Thời gian: ' + statement.paidAtDisplay}"></p>
-    <p th:text="${'Người xác nhận: ' + statement.receivedBy}"></p>
+    <p th:if="${statement.paymentMethod != null}" th:text="${'Phương thức: ' + @labels.get(statement.paymentMethod)}"></p>
+    <p th:if="${statement.receivedBy != null}" th:text="${'Người xác nhận: ' + statement.receivedBy}"></p>
+  </article>
+  <article class="panel" th:if="${not paymentAttempts.isEmpty()}">
+    <h2>Lịch sử giao dịch VNPAY</h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Mã tham chiếu</th><th>Trạng thái</th><th>Mã giao dịch VNPAY</th><th>Mã phản hồi</th></tr></thead>
+      <tbody><tr th:each="payment : ${paymentAttempts}">
+        <td th:text="${payment.reference}"></td>
+        <td th:text="${@labels.get(payment.status.name())}"></td>
+        <td th:text="${payment.transactionNo ?: '—'}"></td>
+        <td th:text="${payment.responseCode ?: '—'}"></td>
+      </tr></tbody>
+    </table></div>
   </article>
   <p class="muted">Bảng kê trong ứng dụng là chứng từ nội bộ, không phải hóa đơn VAT.</p>
   <p><a class="button secondary" th:if="${ownerRoute}" th:href="@{/landlord/billing}">Quay lại danh sách</a>

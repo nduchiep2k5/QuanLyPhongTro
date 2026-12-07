@@ -38,6 +38,23 @@ class PostgresConstraintsIT extends ApplicationFlowTest {
   }
 
   @Test
+  void postgresVnpayMigrationAddsPaymentMethodAndUniqueReferences() {
+    var indexes =
+        jdbc.queryForList(
+            "select indexname from pg_indexes where schemaname=current_schema()"
+                + " and tablename='vnpay_payment_attempts'",
+            String.class);
+    var paymentColumns =
+        jdbc.queryForList(
+            "select column_name from information_schema.columns"
+                + " where table_schema=current_schema() and table_name='billing_statements'",
+            String.class);
+    assertThat(indexes)
+        .contains("ux_vnpay_payment_reference", "ux_vnpay_transaction_no", "ix_vnpay_payment_statement_created");
+    assertThat(paymentColumns).contains("payment_method");
+  }
+
+  @Test
   void postgresRejectsDuplicatePendingRequest() {
     Long id = send(tenant);
     assertThatThrownBy(
