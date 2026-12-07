@@ -99,7 +99,7 @@ Chủ trọ mở **Bảng kê tiền thuê** để tạo bản nháp cho hồ s�
 
 Lúc phát hành, ứng dụng chụp đơn giá, tiền phòng, điện, nước, phí dịch vụ và tổng tiền vào bảng kê. Bảng kê đã phát hành không thể sửa. Hạn thanh toán mặc định là ngày 5 tháng kế tiếp kỳ thu; trạng thái chưa thanh toán/quá hạn được suy ra từ hạn này, trạng thái đã thanh toán từ xác nhận thu. Chủ có thể ghi nhận tiền mặt khi đã thu đủ, kèm thời gian, số tiền và tài khoản xác nhận; xác nhận lần hai bị từ chối. Đây là chứng từ nội bộ, **không phải hóa đơn VAT**.
 
-Migration `V4__monthly_billing_statements.sql` thêm bảng kê, ràng buộc duy nhất theo hồ sơ/kỳ tháng và kiểm tra chỉ số, snapshot, khoản thu. Người thuê chỉ xem được bảng kê đã phát hành thuộc hồ sơ của mình; chủ trọ chỉ thao tác với phòng do mình sở hữu.
+Migration `V4__monthly_billing_statements.sql` thêm bảng kê, ràng buộc duy nhất theo hồ sơ/kỳ tháng và kiểm tra chỉ số, snapshot, khoản thu. `V5__billing_rate_snapshots.sql` bổ sung snapshot đơn giá tháng cho tiền phòng và phí dịch vụ; các bảng kê đã phát hành trước V5 được backfill từ số tiền đã lưu. Người thuê chỉ xem được bảng kê đã phát hành thuộc hồ sơ của mình; chủ trọ chỉ thao tác với phòng do mình sở hữu.
 
 ### Hợp đồng xác nhận trong ứng dụng
 

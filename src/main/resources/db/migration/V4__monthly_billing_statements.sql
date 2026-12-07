@@ -12,13 +12,11 @@ create table billing_statements (
  water_person_count integer not null,
  status varchar(20) not null,
  water_billing_method varchar(20),
- rent_unit_price numeric(14,2),
  rent_amount numeric(14,2),
  electricity_unit_price numeric(14,2),
  electricity_amount numeric(14,2),
  water_unit_price numeric(14,2),
  water_amount numeric(14,2),
- service_fee_unit_price numeric(14,2),
  service_fee_amount numeric(14,2),
  total_amount numeric(14,2),
  due_date date,
@@ -36,23 +34,20 @@ create table billing_statements (
  constraint ck_billing_statement_status check (status in ('DRAFT','ISSUED')),
  constraint ck_billing_statement_snapshot check (
    (status = 'DRAFT'
-     and water_billing_method is null and rent_unit_price is null and rent_amount is null
+     and water_billing_method is null and rent_amount is null
      and electricity_unit_price is null and electricity_amount is null
      and water_unit_price is null and water_amount is null
-     and service_fee_unit_price is null and service_fee_amount is null and total_amount is null
+     and service_fee_amount is null and total_amount is null
      and due_date is null and issued_at is null)
    or
    (status = 'ISSUED'
      and water_billing_method is not null and water_billing_method in ('PER_M3','PER_PERSON')
-     and rent_unit_price is not null and rent_unit_price >= 0
-     and rent_amount is not null and rent_amount = rent_unit_price
+     and rent_amount is not null and rent_amount >= 0
      and electricity_unit_price is not null and electricity_unit_price >= 0
      and electricity_amount is not null and electricity_amount >= 0
      and water_unit_price is not null and water_unit_price >= 0
      and water_amount is not null and water_amount >= 0
-     and service_fee_unit_price is not null and service_fee_unit_price >= 0
      and service_fee_amount is not null and service_fee_amount >= 0
-     and service_fee_amount = service_fee_unit_price
      and total_amount is not null
      and total_amount = rent_amount + electricity_amount + water_amount + service_fee_amount
      and due_date is not null and issued_at is not null)
