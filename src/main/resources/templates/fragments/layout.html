@@ -35,11 +35,13 @@
 <a th:href="@{/tenant/favorites}">Yêu thích</a>
 <a th:href="@{/tenant/requests}">Yêu cầu thuê</a>
 <a th:href="@{/tenant/tenancies}">Hồ sơ thuê</a>
+<a th:href="@{/tenant/billing}">Bảng kê tiền thuê</a>
 </th:block>
 <th:block th:if="${me.role.name() == 'LANDLORD'}">
 <a th:href="@{/landlord/rooms}">Phòng &amp; bài đăng</a>
 <a th:href="@{/landlord/requests}">Yêu cầu đến</a>
 <a th:href="@{/landlord/tenancies}">Khách thuê &amp; lịch sử</a>
+<a th:href="@{/landlord/billing}">Bảng kê tiền thuê</a>
 </th:block>
 <th:block th:if="${me.role.name() == 'ADMIN'}">
 <a th:href="@{/admin}">Tổng quan</a>

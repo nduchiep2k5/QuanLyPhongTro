@@ -4,6 +4,7 @@ import com.quanlyphongtro.enums.*;
 import jakarta.validation.constraints.*;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.*;
 import lombok.Getter;
 import lombok.Setter;
@@ -163,6 +164,49 @@ public final class Forms {
     private String currentPassword;
 
     private boolean confirmed;
+  }
+
+  @Getter
+  @Setter
+  public static class BillingDraft {
+    @NotBlank
+    @Pattern(regexp = "\\d{4}-(0[1-9]|1[0-2])")
+    private String period;
+
+    @NotNull
+    @DecimalMin("0")
+    @DecimalMax("99999999999.999")
+    private BigDecimal electricityStart;
+
+    @NotNull
+    @DecimalMin("0")
+    @DecimalMax("99999999999.999")
+    private BigDecimal electricityEnd;
+
+    @NotNull
+    @DecimalMin("0")
+    @DecimalMax("99999999999.999")
+    private BigDecimal waterStart;
+
+    @NotNull
+    @DecimalMin("0")
+    @DecimalMax("99999999999.999")
+    private BigDecimal waterEnd;
+
+    @Min(1)
+    @Max(100)
+    private int waterPersonCount = 1;
+  }
+
+  @Getter
+  @Setter
+  public static class CashReceipt {
+    @NotNull private LocalDateTime paidAt;
+
+    @NotNull
+    @DecimalMin("0.01")
+    @DecimalMax("999999999999.99")
+    private BigDecimal amount;
   }
 
   @Getter

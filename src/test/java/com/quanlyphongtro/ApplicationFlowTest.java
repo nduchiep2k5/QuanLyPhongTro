@@ -56,6 +56,7 @@ class ApplicationFlowTest {
   @Autowired ListingService listingService;
   @Autowired RoomQueryService query;
   @Autowired RentalContractService contractService;
+  @Autowired BillingService billing;
   @Autowired RentalService rentals;
   @Autowired TenantService tenants;
   @Autowired AdminService adminService;
@@ -497,10 +498,186 @@ class ApplicationFlowTest {
         .andExpect(status().isOk());
   }
 
+  @Test
+  void monthlyBillingCalculatesPerM3AndKeepsIssuedPricesAndAmounts() {
+    Long tenancyId = activeTenancy(roomId, tenant);
+    var listing = listings.findByRoomId(roomId).orElseThrow();
+    listing.setElectricityUnitPrice(new BigDecimal("3000"));
+    listing.setWaterUnitPrice(new BigDecimal("15000"));
+    listing.setServiceFee(new BigDecimal("120000"));
+    listing.setWaterBillingMethod(WaterBillingMethod.PER_M3);
+    listings.save(listing);
+
+    Long statementId = billing.createDraft(
+        tenancyId, owner.getId(), billingDraft(YearMonth.from(RentalService.today()),
+            "10", "18", "2", "5.5", 1));
+    var draft = billing.view(statementId, owner.getId(), Role.LANDLORD);
+    assertThat(draft.status()).isEqualTo("DRAFT");
+    assertThat(draft.electricityAmount()).isEqualByComparingTo("24000.00");
+    assertThat(draft.waterAmount()).isEqualByComparingTo("52500.00");
+    assertThat(draft.totalAmount()).isEqualByComparingTo("2696500.00");
+    assertThatThrownBy(() -> billing.view(statementId, tenant.getId(), Role.TENANT))
+        .isInstanceOf(BusinessException.class);
+
+    billing.issue(statementId, owner.getId());
+    var issued = billing.view(statementId, owner.getId(), Role.LANDLORD);
+    assertThat(issued.status()).isEqualTo("UNPAID");
+    assertThat(issued.rentUnitPrice()).isEqualByComparingTo("2500000.00");
+    assertThat(issued.electricityUnitPrice()).isEqualByComparingTo("3000.00");
+    assertThat(issued.serviceFeeUnitPrice()).isEqualByComparingTo("120000.00");
+    assertThat(issued.totalAmount()).isEqualByComparingTo("2696500.00");
+
+    var changedListing = listings.findByRoomId(roomId).orElseThrow();
+    changedListing.setElectricityUnitPrice(new BigDecimal("99000"));
+    changedListing.setWaterUnitPrice(new BigDecimal("88000"));
+    changedListing.setServiceFee(new BigDecimal("500000"));
+    listings.save(changedListing);
+    var afterPriceChange = billing.view(statementId, owner.getId(), Role.LANDLORD);
+    assertThat(afterPriceChange.electricityUnitPrice()).isEqualByComparingTo("3000.00");
+    assertThat(afterPriceChange.waterUnitPrice()).isEqualByComparingTo("15000.00");
+    assertThat(afterPriceChange.rentUnitPrice()).isEqualByComparingTo("2500000.00");
+    assertThat(afterPriceChange.serviceFeeUnitPrice()).isEqualByComparingTo("120000.00");
+    assertThat(afterPriceChange.serviceFeeAmount()).isEqualByComparingTo("120000.00");
+    assertThat(afterPriceChange.totalAmount()).isEqualByComparingTo("2696500.00");
+  }
+
+  @Test
+  void monthlyBillingUsesPeopleCountForPerPersonWater() {
+    Long tenancyId = activeTenancy(roomId, tenant);
+    var listing = listings.findByRoomId(roomId).orElseThrow();
+    listing.setElectricityUnitPrice(new BigDecimal("2500"));
+    listing.setWaterUnitPrice(new BigDecimal("23000"));
+    listing.setServiceFee(BigDecimal.ZERO);
+    listing.setWaterBillingMethod(WaterBillingMethod.PER_PERSON);
+    listings.save(listing);
+
+    Long statementId = billing.createDraft(
+        tenancyId, owner.getId(), billingDraft(YearMonth.from(RentalService.today()),
+            "1", "5", "4", "9", 2));
+    var draft = billing.view(statementId, owner.getId(), Role.LANDLORD);
+    assertThat(draft.waterUsage()).isEqualByComparingTo("5");
+    assertThat(draft.waterAmount()).isEqualByComparingTo("46000.00");
+    billing.issue(statementId, owner.getId());
+    assertThat(billing.view(statementId, owner.getId(), Role.LANDLORD).waterAmount())
+        .isEqualByComparingTo("46000.00");
+  }
+
+  @Test
+  void billingRejectsDuplicateCyclesInvalidReadingsAndNonOwners() {
+    Long tenancyId = activeTenancy(roomId, tenant);
+    var period = YearMonth.from(RentalService.today());
+    var valid = billingDraft(period, "10", "12", "1", "2", 1);
+    assertThatThrownBy(() -> billing.createDraft(tenancyId, otherOwner.getId(), valid))
+        .isInstanceOf(BusinessException.class);
+    assertThatThrownBy(() -> billing.createDraft(tenancyId, tenant.getId(), valid))
+        .isInstanceOf(BusinessException.class);
+
+    var badElectricity = billingDraft(period, "12", "11", "1", "2", 1);
+    assertThatThrownBy(() -> billing.createDraft(tenancyId, owner.getId(), badElectricity))
+        .isInstanceOf(BusinessException.class);
+    var badWater = billingDraft(period, "10", "12", "2", "1", 1);
+    assertThatThrownBy(() -> billing.createDraft(tenancyId, owner.getId(), badWater))
+        .isInstanceOf(BusinessException.class);
+
+    Long statementId = billing.createDraft(tenancyId, owner.getId(), valid);
+    assertThatThrownBy(() -> billing.createDraft(tenancyId, owner.getId(), valid))
+        .isInstanceOf(BusinessException.class);
+    assertThatThrownBy(() -> billing.updateDraft(statementId, otherOwner.getId(), valid))
+        .isInstanceOf(BusinessException.class);
+    assertThatThrownBy(() -> billing.issue(statementId, otherOwner.getId()))
+        .isInstanceOf(BusinessException.class);
+  }
+
+  @Test
+  void billingTracksOverdueCashReceiptAndBlocksSecondConfirmation() {
+    Long tenancyId = activeTenancy(roomId, tenant);
+    var tenancy = tenancies.findById(tenancyId).orElseThrow();
+    YearMonth current = YearMonth.from(RentalService.today());
+    YearMonth period = current.minusMonths(3);
+    tenancy.setActualStartDate(period.minusMonths(1).atDay(1));
+    tenancies.save(tenancy);
+    Long statementId = billing.createDraft(
+        tenancyId, owner.getId(), billingDraft(period, "0", "0", "0", "0", 1));
+    billing.issue(statementId, owner.getId());
+    var overdue = billing.view(statementId, owner.getId(), Role.LANDLORD);
+    assertThat(overdue.status()).isEqualTo("OVERDUE");
+    assertThat(billing.tenantStatements(tenant.getId())).hasSize(1);
+    assertThatThrownBy(() -> billing.view(statementId, otherTenant.getId(), Role.TENANT))
+        .isInstanceOf(BusinessException.class);
+    assertThatThrownBy(() -> billing.confirmCashPayment(
+        statementId, otherOwner.getId(), LocalDateTime.now(ZoneId.of("Asia/Ho_Chi_Minh")),
+        overdue.totalAmount()))
+        .isInstanceOf(BusinessException.class);
+    assertThatThrownBy(() -> billing.confirmCashPayment(
+        statementId, owner.getId(), LocalDateTime.now(ZoneId.of("Asia/Ho_Chi_Minh")),
+        overdue.totalAmount().subtract(BigDecimal.ONE)))
+        .isInstanceOf(BusinessException.class);
+
+    LocalDateTime receivedAt = overdue.issuedAt().atZone(ZoneId.of("Asia/Ho_Chi_Minh")).toLocalDateTime();
+    billing.confirmCashPayment(statementId, owner.getId(), receivedAt, overdue.totalAmount());
+    var paid = billing.view(statementId, owner.getId(), Role.LANDLORD);
+    assertThat(paid.status()).isEqualTo("PAID");
+    assertThat(paid.paidAmount()).isEqualByComparingTo(overdue.totalAmount());
+    assertThat(paid.receivedBy()).isEqualTo(owner.getFullName());
+    assertThat(paid.paidAt()).isNotNull();
+    assertThat(billing.tenantStatements(tenant.getId()).get(0).status()).isEqualTo("PAID");
+    assertThatThrownBy(() -> billing.confirmCashPayment(
+        statementId, owner.getId(), receivedAt.plusMinutes(1), overdue.totalAmount()))
+        .isInstanceOf(BusinessException.class);
+  }
+
+  @Test
+  void billingPagesRenderForBothParticipants() throws Exception {
+    Long tenancyId = activeTenancy(roomId, tenant);
+    Long statementId = billing.createDraft(
+        tenancyId, owner.getId(), billingDraft(YearMonth.from(RentalService.today()),
+            "0", "4", "0", "2", 1));
+    billing.issue(statementId, owner.getId());
+    mvc.perform(get("/landlord/billing").with(user(owner.getEmail()).roles("LANDLORD")))
+        .andExpect(status().isOk());
+    mvc.perform(get("/tenant/billing").with(user(tenant.getEmail()).roles("TENANT")))
+        .andExpect(status().isOk());
+    mvc.perform(get("/landlord/billing/" + statementId)
+            .with(user(owner.getEmail()).roles("LANDLORD")))
+        .andExpect(status().isOk());
+    mvc.perform(get("/tenant/billing/" + statementId)
+            .with(user(tenant.getEmail()).roles("TENANT")))
+        .andExpect(status().isOk());
+  }
+
   private Long acceptedContractTenancy() {
     Long requestId = send(tenant);
     rentals.decide(requestId, owner.getId(), true, "");
     return tenancies.findByRequestId(requestId).orElseThrow().getId();
+  }
+
+  private Long activeTenancy(Long targetRoomId, Account targetTenant) {
+    var requestForm = new Forms.Request();
+    requestForm.setRequestedMoveIn(RentalService.today());
+    requestForm.setMessage("Đăng ký thuê để kiểm tra bảng kê");
+    rentals.send(targetRoomId, targetTenant.getId(), requestForm);
+    Long requestId = rentals.requests(targetTenant.getId(), false).get(0).id();
+    rentals.decide(requestId, owner.getId(), true, "");
+    var tenancy = tenancies.findByRequestId(requestId).orElseThrow();
+    rentals.tenancy(tenancy.getId(), owner.getId(), "receive", RentalService.today(), "", false);
+    return tenancy.getId();
+  }
+
+  private Forms.BillingDraft billingDraft(
+      YearMonth period,
+      String electricityStart,
+      String electricityEnd,
+      String waterStart,
+      String waterEnd,
+      int waterPeople) {
+    var form = new Forms.BillingDraft();
+    form.setPeriod(period.toString());
+    form.setElectricityStart(new BigDecimal(electricityStart));
+    form.setElectricityEnd(new BigDecimal(electricityEnd));
+    form.setWaterStart(new BigDecimal(waterStart));
+    form.setWaterEnd(new BigDecimal(waterEnd));
+    form.setWaterPersonCount(waterPeople);
+    return form;
   }
 
   private Forms.ContractSignature contractSignature(
@@ -560,7 +737,7 @@ class ApplicationFlowTest {
             "/auth/reset?token=test",
             "/rooms/" + roomId)) mvc.perform(get(p)).andExpect(status().isOk());
     for (String p :
-        List.of("/profile", "/tenant/requests", "/tenant/tenancies", "/tenant/favorites"))
+        List.of("/profile", "/tenant/requests", "/tenant/tenancies", "/tenant/favorites", "/tenant/billing"))
       mvc.perform(get(p).with(user(tenant.getEmail()).roles("TENANT"))).andExpect(status().isOk());
     for (String p :
         List.of(
@@ -568,7 +745,8 @@ class ApplicationFlowTest {
             "/landlord/rooms/new",
             "/landlord/rooms/" + roomId + "/edit",
             "/landlord/requests",
-            "/landlord/tenancies"))
+            "/landlord/tenancies",
+            "/landlord/billing"))
       mvc.perform(get(p).with(user(owner.getEmail()).roles("LANDLORD"))).andExpect(status().isOk());
     for (String p :
         List.of(

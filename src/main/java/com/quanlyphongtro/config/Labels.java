@@ -27,6 +27,10 @@ public class Labels {
           Map.entry("CANCELLED", "Đã hủy"),
           Map.entry("PENDING_MOVE_IN", "Chờ nhận phòng"),
           Map.entry("COMPLETED", "Đã kết thúc"),
+          Map.entry("ISSUED", "Đã phát hành"),
+          Map.entry("UNPAID", "Chưa thanh toán"),
+          Map.entry("PAID", "Đã thanh toán"),
+          Map.entry("OVERDUE", "Quá hạn"),
           Map.entry("VISIBLE", "Đang hiển thị"),
           Map.entry("HIDDEN", "Đã ẩn"),
           Map.entry("DELETED", "Đã xóa"));
