@@ -76,7 +76,10 @@ public class DemoSeeder implements CommandLineRunner {
     String db = url.split("\\?")[0];
     if (!db.endsWith("_demo"))
       throw new IllegalStateException("Seed chỉ cho database có tên kết thúc _demo.");
-    if (accounts.count() > 0) return;
+    if (accounts.count() > 0) {
+      backfillDemoCoordinates();
+      return;
+    }
     AuthService.checkPassword(adminPassword);
     AuthService.checkPassword(userPassword);
     var admin = account("admin@tro.demo", "Quản trị viên", Role.ADMIN, adminPassword);
@@ -115,13 +118,7 @@ public class DemoSeeder implements CommandLineRunner {
       r.setProvince(i < 10 ? "Hà Nội" : "Phú Thọ");
       r.setWard(i < 10 ? "Minh Khai" : "Hải Lựu");
       r.setAddressLine("Địa chỉ minh họa — phòng " + (101 + i));
-      // Deliberately illustrative cluster coordinates; they do not locate the sample addresses.
-      r.setLatitude(
-          new BigDecimal(i < 10 ? "21.028500" : "21.322700")
-              .add(new BigDecimal("0.001000").multiply(BigDecimal.valueOf(i % 10))));
-      r.setLongitude(
-          new BigDecimal(i < 10 ? "105.854200" : "105.401900")
-              .add(new BigDecimal("0.001000").multiply(BigDecimal.valueOf(i % 10))));
+      setIllustrativeCoordinates(r, i);
       r.setArea(new BigDecimal(20 + i * 2));
       r.setMaxOccupants(2 + i % 2);
       r.setStatus(RoomStatus.AVAILABLE);
@@ -247,6 +244,38 @@ public class DemoSeeder implements CommandLineRunner {
         requests.save(q);
       }
     }
+  }
+
+  private void backfillDemoCoordinates() {
+    for (int ownerIndex = 1; ownerIndex <= 2; ownerIndex++) {
+      String email = "chutro" + ownerIndex + "@tro.demo";
+      accounts.findByEmailIgnoreCase(email).ifPresent(owner ->
+          rooms.findByLandlordIdOrderByCreatedAtDesc(owner.getId()).forEach(room -> {
+            String prefix = "Địa chỉ minh họa — phòng ";
+            if (room.getLatitude() != null || room.getLongitude() != null
+                || room.getAddressLine() == null || !room.getAddressLine().startsWith(prefix)) return;
+            try {
+              int number = Integer.parseInt(room.getCode().substring(1));
+              if (number >= 101 && number <= 114 && room.getCode().equals("P" + number)
+                  && room.getAddressLine().equals(prefix + number))
+                setIllustrativeCoordinates(room, number - 101);
+            } catch (RuntimeException ignored) {
+              // Ignore non-seed or malformed room codes; user-owned room data stays untouched.
+            }
+          }));
+    }
+  }
+
+  private static void setIllustrativeCoordinates(Room room, int index) {
+    // These clusters are only for trying radius search; they do not locate sample addresses.
+    room.setLatitude(
+        new BigDecimal(index < 10 ? "21.028500" : "21.322700")
+            .add(new BigDecimal("0.001000").multiply(BigDecimal.valueOf(index % 10))));
+    room.setLongitude(
+        new BigDecimal(index < 10 ? "105.854200" : "105.401900")
+            .add(new BigDecimal("0.001000").multiply(BigDecimal.valueOf(index % 10))));
+    room.setLatitude(room.getLatitude().setScale(6));
+    room.setLongitude(room.getLongitude().setScale(6));
   }
 
   private Account account(String email, String name, Role role, String password) {

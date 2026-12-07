@@ -50,7 +50,7 @@ Trong IntelliJ → Run → Edit Configurations → chọn `QuanLyPhongTroApplica
 
 Hai mật khẩu demo cần 10–64 ký tự, không quá 72 byte UTF-8. Không dùng lại mật khẩu PostgreSQL. Không đặt giá trị thật vào source, `.env.example`, Git hoặc ZIP gửi người khác.
 
-Nhấn Run, mở http://localhost:8080. Profile demo bật Flyway và chỉ cho chạy migration trên tên database kết thúc `_demo`. Flyway không clean hoặc tự baseline DB đã có dữ liệu. Seeder chỉ chạy khi bật cờ và bảng accounts đang trống; lần chạy lại không đổi mật khẩu đã có. Sau khởi tạo có thể đặt `DEMO_SEED=false`.
+Nhấn Run, mở http://localhost:8080. Profile demo bật Flyway và chỉ cho chạy migration trên tên database kết thúc `_demo`. Flyway không clean hoặc tự baseline DB đã có dữ liệu. Seeder tạo dữ liệu khi bảng accounts trống; nếu dữ liệu đã có, seeder chỉ backfill tọa độ minh họa còn thiếu trên các phòng demo nhận diện được, không đổi mật khẩu hay dữ liệu phòng khác. Sau khi khởi tạo/backfill có thể đặt `DEMO_SEED=false`.
 
 Nếu chạy Terminal, đặt các biến môi trường bằng cách local phù hợp rồi dùng:
 
@@ -68,7 +68,7 @@ Không tự đổi cấu hình toàn hệ thống Java/PostgreSQL. Trong Intelli
 | Chủ trọ | `chutro1@tro.demo`, `chutro2@tro.demo` | Giá trị `DEMO_USER_PASSWORD` lúc seed |
 | Người thuê | `nguoithue1@tro.demo` đến `nguoithue5@tro.demo` | Giá trị `DEMO_USER_PASSWORD` lúc seed |
 
-Seed có 14 phòng, 3 loại phòng, 6 tiện ích, một yêu cầu đang chờ, hồ sơ giữ phòng/đang thuê/đã kết thúc và một đánh giá hợp lệ. Địa chỉ, danh tính và ảnh đều minh họa. Các phòng có tọa độ cụm minh họa quanh Hà Nội/Phú Thọ để thử lọc bán kính; các tọa độ này **không định vị chính xác địa chỉ demo**. Ảnh minh họa được tạo bằng Java và lưu vào `UPLOAD_DIR`, không lấy ảnh cá nhân.
+Seed có 14 phòng, 3 loại phòng, 6 tiện ích, một yêu cầu đang chờ, hồ sơ giữ phòng/đang thuê/đã kết thúc và một đánh giá hợp lệ. Địa chỉ, danh tính và ảnh đều minh họa. Các phòng có tọa độ cụm minh họa quanh Hà Nội/Phú Thọ để thử lọc bán kính; các tọa độ này **không định vị chính xác địa chỉ demo**. Ảnh minh họa được tạo bằng Java và lưu vào `UPLOAD_DIR`, không lấy ảnh cá nhân. Nếu database demo đã được seed trước khi có tọa độ, đặt `DEMO_SEED=true` rồi khởi động ứng dụng một lần: seeder chỉ bổ sung tọa độ minh họa còn thiếu cho đúng các phòng demo P101–P114; tọa độ đã có và phòng người dùng không bị thay đổi. Sau đó có thể đặt lại `DEMO_SEED=false`.
 
 ## 4. Tìm phòng theo địa điểm
 
