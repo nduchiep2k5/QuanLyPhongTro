@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head}"></head>
+<body>
+<header th:replace="~{fragments/layout :: header}"></header>
+<main class="container commerce">
+<div th:replace="~{fragments/layout :: notices}"></div>
+<div class="page-heading"><p class="eyebrow">QUẢN TRỊ</p><h1>Dịch vụ và doanh thu</h1></div>
+<section class="panel">
+  <h2>Phí website · VNPAY Sandbox</h2>
+  <p class="muted">Số liệu thử nghiệm, chỉ tính đơn đã kích hoạt. Tiền cọc và bảng kê thuộc chủ trọ.</p>
+  <div class="deposit-totals">
+    <div>Hôm nay<strong th:text="${@labels.money(report.today)}"></strong></div>
+    <div>Tháng này<strong th:text="${@labels.money(report.month)}"></strong></div>
+    <div>Năm nay<strong th:text="${@labels.money(report.year)}"></strong></div>
+    <div>Tổng cộng<strong th:text="${@labels.money(report.total)}"></strong></div>
+    <div>Chờ đối soát<strong th:text="${@labels.money(report.review)}"></strong></div>
+  </div>
+</section>
+<section class="panel">
+  <h2>Xác minh tài khoản ngân hàng</h2>
+  <p th:if="${banks.isEmpty()}">Không có yêu cầu chờ duyệt.</p>
+  <form th:each="r : ${banks}" method="post" th:action="@{/admin/services/accounts/{id}(id=${r.bank.id})}" data-confirm="Đã đối chiếu tên, số tài khoản và quyền sở hữu qua kênh độc lập?">
+    <strong th:text="${r.name + ' · ' + r.email}"></strong>
+    <p th:text="${'#' + r.bank.id + ' · ' + r.bank.bank + ' · ' + r.bank.accountNumber + ' · ' + r.bank.holder}"></p>
+    <label>Ghi chú đối chiếu hoặc lý do từ chối<input name="note" required maxlength="255"></label>
+    <button name="approved" value="true">Xác nhận đã đối chiếu</button>
+    <button class="secondary" name="approved" value="false">Từ chối</button>
+  </form>
+</section>
+<section class="panel">
+  <h2>Bảng giá và hạn mức</h2>
+  <p>Thay đổi áp dụng cho đơn mới. Gói miễn phí có hiệu lực ngay.</p>
+  <details th:each="p : ${offers}">
+    <summary th:text="${p.title + ' · ' + @labels.money(p.price) + (p.enabled ? '' : ' · Ngừng bán') + (p.roomLimit > 0 ? ' · ' + (report.counts[p.code] ?: 0) + ' chủ trọ' : '')}"></summary>
+    <form th:action="@{/admin/services/offer}" method="post" data-confirm="Áp dụng cấu hình mới?">
+      <input type="hidden" name="code" th:value="${p.code}">
+      <div class="form-grid">
+        <label>Tên dịch vụ<input name="title" required maxlength="100" th:value="${p.title}"></label>
+        <label>Giá (₫)<input name="price" type="number" min="0" required th:readonly="${p.code=='FREE'}" th:value="${p.price}"></label>
+        <label>Số ngày<input name="days" type="number" required min="0" max="366" th:readonly="${p.days==0}" th:value="${p.days}"></label>
+        <label>Giới hạn phòng<input name="roomLimit" type="number" required min="0" th:readonly="${p.roomLimit==0}" th:value="${p.roomLimit}"></label>
+      </div>
+      <label class="check"><input type="checkbox" name="enabled" value="true" th:checked="${p.enabled}">Đang cung cấp</label>
+      <button>Lưu bảng giá</button>
+    </form>
+  </details>
+</section>
+<section class="panel">
+  <h2>Mã giảm giá</h2>
+  <p th:each="c : ${report.coupons}" th:text="${c.code + ' · ' + c.percentOff + '% · ' + c.validUntil + (c.enabled ? '' : ' · Tắt')}"></p>
+  <form method="post" th:action="@{/admin/services/coupon}" data-confirm="Tạo hoặc cập nhật mã giảm giá?">
+    <div class="form-grid">
+      <label>Mã mới hoặc mã cần sửa<input name="code" required pattern="[A-Za-z0-9]{3,24}"></label>
+      <label>Giảm (%)<input type="number" name="percent" required min="1" max="99"></label>
+      <label>Dùng đến hết ngày<input type="date" name="until" required></label>
+      <label class="check"><input type="checkbox" name="enabled" value="true" checked>Cho phép sử dụng</label>
+    </div>
+    <button>Lưu mã</button>
+  </form>
+</section>
+<section class="panel">
+  <details><summary>Gói và hạn mức theo chủ trọ</summary>
+    <p th:each="m : ${report.members}" th:text="${'#' + m.id + ' · ' + m.name + ' · ' + @labels.get(m.plan) + ' · ' + m.used + '/' + m.limit + ' phòng · ' + @labels.time(m.expires)}"></p>
+  </details>
+  <details><summary>Thời hạn quảng bá theo phòng</summary>
+    <p th:each="ad : ${report.ads}" th:text="${'#' + ad.roomId + ' · ' + ad.room + ' · Nổi bật ' + @labels.time(ad.featured) + ' · VIP ' + @labels.time(ad.vip) + ' · Đặc biệt ' + @labels.time(ad.premium) + ' · Đẩy gần nhất ' + @labels.time(ad.bumped)}"></p>
+  </details>
+</section>
+<div th:replace="~{payments/orders :: orders(true)}"></div>
+</main>
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+<script th:src="@{/js/app.js}" defer></script>
+</body>
+</html>

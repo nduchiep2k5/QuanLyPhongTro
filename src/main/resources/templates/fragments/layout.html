@@ -44,6 +44,7 @@
 <th:block th:if="${me.role.name() == 'LANDLORD'}">
 <a th:href="@{/messages}">Tin nhắn</a>
 <a th:href="@{/landlord/rooms}">Phòng &amp; bài đăng</a>
+<a th:href="@{/landlord/services}">Dịch vụ</a>
 <a th:href="@{/landlord/transfers}">Ngân hàng</a>
 <a th:href="@{/landlord/deposits}">Tiền cọc</a>
 <a th:href="@{/landlord/requests}">Yêu cầu đến</a>
@@ -52,6 +53,7 @@
 </th:block>
 <th:block th:if="${me.role.name() == 'ADMIN'}">
 <a th:href="@{/admin}">Tổng quan</a>
+<a th:href="@{/admin/services}">Dịch vụ &amp; ngân hàng</a>
 <a th:href="@{/admin/users}">Tài khoản</a>
 <a th:href="@{/admin/listings}">Kiểm duyệt bài</a>
 <a th:href="@{/admin/reviews}">Nhận xét</a>
