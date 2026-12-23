@@ -34,18 +34,24 @@ public class PlanReminderJob {
   public void run() {
     var now = clock.instant();
     for (var plan : plans.findByExpiresAtBetween(now, now.plus(Duration.ofDays(7)))) {
-      tx.executeWithoutResult(status -> {
-        var owner = accounts.lock(plan.getOwnerId()).orElseThrow();
-        var current = plans.findByOwnerId(owner.getId()).orElseThrow();
-        var remaining = Duration.between(clock.instant(), current.getExpiresAt());
-        if (remaining.isNegative() || remaining.compareTo(Duration.ofDays(7)) > 0) return;
-        int days = remaining.compareTo(Duration.ofDays(1)) <= 0 ? 1
-            : remaining.compareTo(Duration.ofDays(3)) <= 0 ? 3 : 7;
-        if (current.getReminderDays() > 0 && current.getReminderDays() <= days) return;
-        current.setReminderDays(days);
-        publisher.publishEvent(new Reminder(owner.getEmail(), DepositService.time(current.getExpiresAt())));
-      });
+      try {
+        tx.executeWithoutResult(status -> remind(plan.getOwnerId()));
+      } catch (RuntimeException ex) {
+        log.error("Không thể nhắc hạn gói #{}", plan.getId(), ex);
+      }
     }
+  }
+
+  private void remind(Long id) {
+    var owner = accounts.lock(id).orElseThrow();
+    var current = plans.findByOwnerId(owner.getId()).orElseThrow();
+    var remaining = Duration.between(clock.instant(), current.getExpiresAt());
+    if (remaining.isNegative() || remaining.compareTo(Duration.ofDays(7)) > 0) return;
+    int days = remaining.compareTo(Duration.ofDays(1)) <= 0 ? 1
+        : remaining.compareTo(Duration.ofDays(3)) <= 0 ? 3 : 7;
+    if (current.getReminderDays() > 0 && current.getReminderDays() <= days) return;
+    current.setReminderDays(days);
+    publisher.publishEvent(new Reminder(owner.getEmail(), DepositService.time(current.getExpiresAt())));
   }
 
   @Async("applicationTaskExecutor")

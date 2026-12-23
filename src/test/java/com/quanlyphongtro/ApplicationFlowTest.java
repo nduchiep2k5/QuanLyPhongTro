@@ -1253,6 +1253,79 @@ class ApplicationFlowTest {
     assertThat(dashboard.admin(admin.getId()).total().subtract(before)).isEqualByComparingTo("100000");
   }
 
+  @Test
+  void platformLimitSurvivesConcurrentCreationAndAllowsExistingEdits() throws Exception {
+    var form = query.edit(roomId, owner.getId());
+    var other = query.edit(roomId, owner.getId());
+    form.setRoomId(null);
+    other.setRoomId(null);
+    form.setCode("CAP1");
+    other.setCode("CAP2");
+    var first = listingService.save(owner.getId(), form, List.of());
+    var third = query.edit(roomId, owner.getId());
+    third.setRoomId(null);
+    third.setCode("CAP3");
+    var start = new CountDownLatch(1);
+    try (var pool = Executors.newFixedThreadPool(2)) {
+      var futures = List.of(other, third).stream().map(candidate -> pool.submit(() -> {
+        start.await();
+        try {
+          listingService.save(owner.getId(), candidate, List.of());
+          return true;
+        } catch (BusinessException limit) {
+          assertThat(limit).hasMessageContaining("hạn mức");
+          return false;
+        }
+      })).toList();
+      start.countDown();
+      assertThat(List.of(futures.get(0).get(10, TimeUnit.SECONDS), futures.get(1).get(10, TimeUnit.SECONDS)))
+          .containsExactlyInAnyOrder(true, false);
+    }
+    assertThat(plans.usage(owner.getId())).isEqualTo(3);
+    var current = query.edit(first, owner.getId());
+    current.setTitle("Vẫn được sửa");
+    listingService.save(owner.getId(), current, List.of());
+    listingService.action(first, owner.getId(), "archive");
+    assertThat(plans.usage(owner.getId())).isEqualTo(2);
+    listingService.action(first, owner.getId(), "restore");
+    assertThat(plans.usage(owner.getId())).isEqualTo(3);
+  }
+
+  @Test
+  void platformManualBillAndInactiveAutomaticMatching() {
+    Long account = bank("00044445555");
+    Long bill = issuedStatement(tenant, YearMonth.from(RentalService.today()));
+    Long id = transfers.open(tenant.getId(), "bill", bill);
+    var t = transferRecords.findById(id).orElseThrow();
+    transfers.reconcile(account, "BIDV", "00044445555", t.getReference(), t.getAmount(), "991");
+    assertThat(transfers.receipts(owner.getId()).getFirst().getOutcome()).isEqualTo("MANUAL");
+    assertThat(billingStatements.findById(bill).orElseThrow().getPaidAt()).isNull();
+    transfers.confirm(owner.getId(), id, "BANK-444");
+    assertThat(billingStatements.findById(bill).orElseThrow().getPaymentMethod()).isEqualTo(PaymentMethod.VIETQR);
+    assertThat(dashboard.monthly(owner.getId())).isEmpty();
+    vnpayPayments.handleIpn(serviceIpn("BASIC", null, ""));
+    assertThat(dashboard.monthly(owner.getId())).singleElement().satisfies(m -> {
+      assertThat(m.rentPaid()).isEqualByComparingTo("2500000");
+      assertThat(m.outstanding()).isZero();
+    });
+  }
+
+  @Test
+  void platformOrderFailureDoesNotGrantServiceOrRevenue() {
+    var before = dashboard.admin(admin.getId()).total();
+    var fail = serviceIpn("BUSINESS", null, "");
+    fail.set("vnp_TransactionStatus", "02");
+    fail.set("vnp_SecureHash", signVnPayIpn(fail));
+    assertThat(vnpayPayments.handleIpn(fail).code()).isEqualTo("00");
+    assertThat(vnpayPayments.handleIpn(fail).code()).isEqualTo("02");
+    assertThat(plans.active(owner.getId())).isEmpty();
+    assertThat(dashboard.admin(admin.getId()).total()).isEqualByComparingTo(before);
+    assertThatThrownBy(() -> plans.configure(owner.getId(), plans.offer("FREE")))
+        .isInstanceOf(BusinessException.class);
+    assertThatThrownBy(() -> serviceIpn("BASIC", null, "INVALID"))
+        .isInstanceOf(BusinessException.class);
+  }
+
   private Long issuedStatement(Account targetTenant, YearMonth period) {
     Long tenancyId = activeTenancy(roomId, targetTenant);
     Long statementId = billing.createDraft(

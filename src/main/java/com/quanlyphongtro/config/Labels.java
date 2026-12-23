@@ -70,6 +70,15 @@ public class Labels {
         .format(value) + " ₫";
   }
 
+  public String serviceState(String state) {
+    return switch (state) {
+      case "REFUNDED" -> "Đã hoàn phí";
+      case "PENDING" -> "Chờ VNPAY";
+      case "PAID" -> "Đã kích hoạt";
+      default -> get(state);
+    };
+  }
+
   public String get(String key) {
     return labels.getOrDefault(key, key);
   }

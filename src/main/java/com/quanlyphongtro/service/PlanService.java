@@ -63,6 +63,16 @@ public class PlanService {
         || p.roomLimit() < (previous.roomLimit() == 0 ? 0 : 1)
         || p.roomLimit() > (previous.roomLimit() == 0 ? 0 : 100000))
       throw new BusinessException("Kiểm tra tên, giá nguyên đồng, số ngày và hạn mức của gói.");
+    if (p.roomLimit() > 0) {
+      int prior = 0;
+      for (var offer : catalog()) {
+        if (offer.roomLimit() == 0) continue;
+        int limit = p.code().equals(offer.code()) ? p.roomLimit() : offer.roomLimit();
+        if (limit <= prior)
+          throw new BusinessException("Hạn mức cần tăng dần từ Miễn phí đến Doanh nghiệp.");
+        prior = limit;
+      }
+    }
     var o = offers.findByCode(p.code()).orElseGet(ServiceOffer::new);
     o.setCode(p.code());
     o.setTitle(p.title().strip());

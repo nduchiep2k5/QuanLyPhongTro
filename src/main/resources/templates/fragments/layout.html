@@ -62,6 +62,10 @@
 </div>
 </header>
 <div th:fragment="notices">
+<div class="notice" th:if="${planDeadline != null}">
+<span th:text="${'Gói quản lý sắp hết hạn vào ' + @labels.time(planDeadline) + '. '}"></span>
+<a th:href="@{/landlord/services}">Xem gói và gia hạn</a>
+</div>
 <div class="notice success" role="status" th:if="${success}" th:text="${success}">
 </div>
 </div>

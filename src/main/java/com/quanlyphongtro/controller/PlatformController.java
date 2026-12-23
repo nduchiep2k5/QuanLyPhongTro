@@ -26,6 +26,8 @@ public class PlatformController {
   String owner(Authentication a, Model m) {
     Long id = auth.current(a).getId();
     m.addAttribute("member", dashboard.member(id));
+    m.addAttribute("monthly", dashboard.monthly(id));
+    m.addAttribute("ads", dashboard.advertising(id));
     m.addAttribute("orders", dashboard.history(id));
     m.addAttribute("rooms", rooms.owned(id).stream().filter(r -> r.publicVisible()).toList());
     m.addAttribute("offers", plans.catalog());

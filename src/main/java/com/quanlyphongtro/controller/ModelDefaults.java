@@ -12,6 +12,8 @@ public class ModelDefaults {
   private final CategoryRepository categories;
   private final AmenityRepository amenities;
   private final AccountRepository accounts;
+  private final OwnerPlanRepository plans;
+  private final java.time.Clock clock;
 
   @ModelAttribute
   void defaults(Model model, Authentication auth) {
@@ -23,6 +25,13 @@ public class ModelDefaults {
           .ifPresent(
               a -> {
                 model.addAttribute("me", a);
+                if (a.getRole() == com.quanlyphongtro.enums.Role.LANDLORD) {
+                  var now = clock.instant();
+                  plans.findByOwnerId(a.getId())
+                      .map(p -> p.getExpiresAt())
+                      .filter(end -> end.isAfter(now) && !end.isAfter(now.plus(java.time.Duration.ofDays(7))))
+                      .ifPresent(end -> model.addAttribute("planDeadline", end));
+                }
               });
   }
 }

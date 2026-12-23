@@ -6,5 +6,6 @@ import java.util.*;
 import org.springframework.data.jpa.repository.*;
 
 public interface ListingPromotionRepository extends JpaRepository<ListingPromotion, Long> {
+  List<ListingPromotion> findByRoomLandlordId(Long id);
   Optional<ListingPromotion> findByRoomId(Long id);
 }

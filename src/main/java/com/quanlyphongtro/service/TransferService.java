@@ -72,12 +72,14 @@ public class TransferService {
     return d.getStatus() == DepositStatus.PENDING_PAYMENT && clock.instant().isBefore(d.getDueAt());
   }
 
-  public record Detail(BankTransfer transfer, PayoutAccount bank, boolean open, String due) {}
+  public record Detail(BankTransfer transfer, PayoutAccount bank, boolean open, String due, String room, String tenant) {}
 
   private Detail detail(BankTransfer t) {
-    String due = t.getDepositId() == null ? null :
-        DepositService.time(deposits.findById(t.getDepositId()).orElseThrow().getDueAt());
-    return new Detail(t, banks.findById(t.getAccountId()).orElseThrow(), payable(t), due);
+    RentalDeposit d = t.getDepositId() == null ? null : deposits.findById(t.getDepositId()).orElseThrow();
+    var tenancy = d != null ? d.getTenancy() : bills.findById(t.getStatementId()).orElseThrow().getTenancy();
+    return new Detail(t, banks.findById(t.getAccountId()).orElseThrow(), payable(t),
+        d == null ? null : DepositService.time(d.getDueAt()), tenancy.getRoom().getCode(),
+        tenancy.getTenant().getFullName());
   }
 
   public Detail view(Long tenant, Long id) {

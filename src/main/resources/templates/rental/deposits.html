@@ -8,7 +8,7 @@
   <div class="page-heading">
     <p class="eyebrow">HỒ SƠ THUÊ</p>
     <h1 th:text="${owner ? 'Quản lý tiền cọc' : 'Tiền cọc của tôi'}"></h1>
-    <p class="muted">Thời gian theo giờ Việt Nam. Kết quả VNPAY chỉ cập nhật sau khi hệ thống xác minh IPN.</p>
+    <p class="muted">Giờ Việt Nam. Chỉ chuyển tiền sau khi đối chiếu đúng người nhận. Báo chuyển khoản chưa phải xác nhận thu.</p>
   </div>
   <section th:if="${owner}" class="panel">
     <div class="deposit-totals">

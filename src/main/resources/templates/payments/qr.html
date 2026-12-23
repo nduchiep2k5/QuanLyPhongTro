@@ -8,6 +8,7 @@
 <article class="panel" th:with="t=${d.transfer},b=${d.bank}">
   <p class="eyebrow">CHUYỂN KHOẢN CHO CHỦ TRỌ</p>
   <h1 th:text="${t.depositId != null ? 'Tiền cọc #' + t.depositId : 'Bảng kê #' + t.statementId}"></h1>
+  <p th:text="${d.room + ' · ' + d.tenant}"></p>
   <div class="form-grid">
     <div>
       <h2 th:text="${@labels.money(t.amount)}"></h2>

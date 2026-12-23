@@ -21,6 +21,7 @@ public class PlatformDashboard {
   private final ServiceCouponRepository coupons;
   private final ListingPromotionRepository promotions;
   private final PlanService catalog;
+  private final BillingStatementRepository bills;
   private final Clock clock;
 
   public record Member(Long id, String name, String plan, long used, int limit, Instant expires,
@@ -51,15 +52,45 @@ public class PlatformDashboard {
     return orders.findByOwnerIdOrderByIdDesc(id);
   }
 
+  public record Month(String period, BigDecimal rentPaid, BigDecimal feesPaid, BigDecimal outstanding) {
+    Month plus(Month other) {
+      return new Month(period, rentPaid.add(other.rentPaid), feesPaid.add(other.feesPaid),
+          outstanding.add(other.outstanding));
+    }
+  }
+
+  public Collection<Month> monthly(Long id) {
+    access.role(id, Role.LANDLORD);
+    if (catalog.active(id).isEmpty()) return List.of();
+    var months = new TreeMap<String,Month>(Comparator.reverseOrder());
+    for (var bill : bills.findByTenancyRoomLandlordIdOrderByPeriodStartDescCreatedAtDesc(id)) {
+      if (bill.getIssuedAt() == null) continue;
+      String key = YearMonth.from(bill.getPeriodStart()).toString();
+      var zero = BigDecimal.ZERO;
+      var row = bill.getPaidAt() == null ? new Month(key, zero, zero, bill.getTotalAmount())
+          : new Month(key, bill.getRentAmount(), bill.getPaidAmount().subtract(bill.getRentAmount()), zero);
+      months.merge(key, row, Month::plus);
+    }
+    return months.values();
+  }
+
+  public List<Ad> advertising(Long id) {
+    access.role(id, Role.LANDLORD);
+    return promotions.findByRoomLandlordId(id).stream().map(this::advert).toList();
+  }
+
+  private Ad advert(ListingPromotion p) {
+    return new Ad(p.getRoom().getId(), p.getRoom().getCode(), p.getFeaturedUntil(), p.getVipUntil(),
+        p.getPremiumUntil(), p.getBumpedAt());
+  }
+
   public Report admin(Long id) {
     access.role(id, Role.ADMIN);
     var members = accounts.findAllByOrderByCreatedAtDesc().stream()
         .filter(a -> a.getRole() == Role.LANDLORD).map(this::member).toList();
     var counts = new LinkedHashMap<String,Long>();
     members.forEach(m -> counts.merge(m.plan(), 1L, Long::sum));
-    var ads = promotions.findAll().stream().map(p -> new Ad(p.getRoom().getId(),
-        p.getRoom().getCode(), p.getFeaturedUntil(), p.getVipUntil(), p.getPremiumUntil(),
-        p.getBumpedAt())).toList();
+    var ads = promotions.findAll().stream().map(this::advert).toList();
     var all = orders.findAllByOrderByIdDesc();
     var date = LocalDate.now(clock);
     BigDecimal today = BigDecimal.ZERO, month = BigDecimal.ZERO, year = BigDecimal.ZERO,

@@ -4,7 +4,7 @@
   <p th:if="${orders.isEmpty()}">Chưa có giao dịch.</p>
   <article th:each="o : ${orders}">
     <h3 th:text="${o.title + ' · ' + @labels.money(o.amount) + (o.roomId == null ? '' : ' · Phòng #' + o.roomId)}"></h3>
-    <span class="badge" th:text="${@labels.get(o.state == 'PENDING' and !o.expiresAt.isAfter(now) ? 'EXPIRED' : o.state)}"></span>
+    <span class="badge" th:text="${@labels.serviceState(o.state == 'PENDING' and !o.expiresAt.isAfter(now) ? 'EXPIRED' : o.state)}"></span>
     <p th:if="${admin}" th:text="${'Chủ trọ #' + o.ownerId}"></p>
     <p th:text="${o.reference + ' · ' + @labels.time(o.createdAt) + (o.coupon != null ? ' · Mã ' + o.coupon : '')}"></p>
     <p th:if="${o.processedAt == null}" th:text="${'Hạn thanh toán ' + @labels.time(o.expiresAt)}"></p>

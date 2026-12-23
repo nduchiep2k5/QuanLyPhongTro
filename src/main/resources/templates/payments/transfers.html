@@ -49,6 +49,7 @@
     <h2 th:text="${'QR #' + t.id + ' · ' + (t.depositId != null ? 'Cọc #' + t.depositId : 'Bảng kê #' + t.statementId)}"></h2>
     <span class="badge" th:text="${t.confirmedAt != null ? 'Đã thu' : (!d.open ? 'Đã đóng' : (t.reportedAt == null ? 'Đã cấp mã' : 'Đã báo chuyển, chờ đối soát'))}"></span>
   </div>
+  <p th:text="${d.room + ' · ' + d.tenant}"></p>
   <p th:text="${@labels.money(t.amount) + ' · ' + d.bank.bank + ' · ' + d.bank.accountNumber}"></p>
   <p th:text="${'Nội dung ' + t.reference + ' · ' + @labels.time(t.createdAt)}"></p>
   <p th:if="${t.confirmedAt != null}" th:text="${'Đã thu ' + @labels.time(t.confirmedAt) + ' · ' + t.bankReference}"></p>
