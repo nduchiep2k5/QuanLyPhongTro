@@ -1066,6 +1066,193 @@ class ApplicationFlowTest {
     assertThat(deposit(id).balance()).isZero();
   }
 
+  @Autowired PayoutService payouts;
+  @Autowired TransferService transfers;
+  @Autowired BankTransferRepository transferRecords;
+  @Autowired PlanService plans;
+  @Autowired PlanReminderJob renewals;
+  @Autowired PlatformDashboard dashboard;
+  @Autowired OwnerPlanRepository subscriptions;
+  @Autowired PlatformPaymentService platform;
+  @Autowired ServiceOrderRepository orders;
+  @Autowired ListingPromotionRepository promotions;
+
+  private Long bank(String number) {
+    var b = payouts.register(owner.getId(), "BIDV", number, "NGUYEN VAN A", "DemoPassword123");
+    payouts.review(admin.getId(), b.getId(), true, "Đã đối chiếu tài khoản thử");
+    return b.getId();
+  }
+
+  private MultiValueMap<String, String> serviceIpn(String product, Long room, String coupon) {
+    String url = vnpayPayments.startService(owner.getId(), product, room, coupon, "127.0.0.1");
+    assertThat(queryParameter(url, "vnp_ReturnUrl")).endsWith("/landlord/services");
+    var params = new LinkedMultiValueMap<String, String>();
+    params.set("vnp_TmnCode", "TESTCODE");
+    params.set("vnp_TxnRef", queryParameter(url, "vnp_TxnRef"));
+    params.set("vnp_Amount", queryParameter(url, "vnp_Amount"));
+    params.set("vnp_ResponseCode", "00");
+    params.set("vnp_TransactionStatus", "00");
+    params.set("vnp_TransactionNo", Long.toString(System.nanoTime()));
+    params.set("vnp_SecureHash", signVnPayIpn(params));
+    return params;
+  }
+
+  @Test
+  void platformBankApprovalQrSnapshotAndCashSeparation() throws Exception {
+    var d = reserved();
+    Long id = d.getId();
+    assertThatThrownBy(() -> transfers.open(tenant.getId(), "deposit", id))
+        .isInstanceOf(BusinessException.class);
+    var first = payouts.register(owner.getId(), "BIDV", "00123456789", "NGUYEN VAN A", "DemoPassword123");
+    assertThatThrownBy(() -> payouts.review(otherOwner.getId(), first.getId(), true, "ok"))
+        .isInstanceOf(BusinessException.class);
+    mvc.perform(get("/admin/services").with(user(admin.getEmail()).roles("ADMIN"))).andExpect(status().isOk());
+    payouts.review(admin.getId(), first.getId(), true, "Đối chiếu");
+    Long qr = transfers.open(tenant.getId(), "deposit", id);
+    payouts.prefer(owner.getId(), bank("00222222555"), "DemoPassword123");
+    assertThat(transfers.open(tenant.getId(), "deposit", id)).isEqualTo(qr);
+    var detail = transfers.view(tenant.getId(), qr);
+    assertThat(detail.bank().getId()).isEqualTo(first.getId());
+    String data = VietQr.payload(detail.bank(), detail.transfer());
+    assertThat(data).contains("970418", "00123456789", "QRIBFTTA", "54071200000", detail.transfer().getReference());
+    byte[] png = transfers.image(tenant.getId(), qr);
+    var img = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(png));
+    var source = new com.google.zxing.RGBLuminanceSource(360, 360, img.getRGB(0,0,360,360,null,0,360));
+    var bitmap = new com.google.zxing.BinaryBitmap(new com.google.zxing.common.HybridBinarizer(source));
+    assertThat(new com.google.zxing.qrcode.QRCodeReader().decode(bitmap).getText()).isEqualTo(data);
+    assertThatThrownBy(() -> transfers.image(otherTenant.getId(), qr)).isInstanceOf(BusinessException.class);
+    assertThatThrownBy(() -> transfers.confirm(otherOwner.getId(), qr, "abc")).isInstanceOf(BusinessException.class);
+    transfers.report(tenant.getId(), qr);
+    assertThat(deposit(id).getPaidAt()).isNull();
+    mvc.perform(get("/tenant/transfers/" + qr).with(user(tenant.getEmail()).roles("TENANT"))).andExpect(status().isOk());
+    mvc.perform(get("/landlord/transfers").with(user(owner.getEmail()).roles("LANDLORD"))).andExpect(status().isOk());
+    mvc.perform(get("/tenant/transfers").with(user(tenant.getEmail()).roles("TENANT"))).andExpect(status().isOk());
+    transfers.confirm(owner.getId(), qr, "FT-123");
+    assertThat(deposit(id).getMethod()).isEqualTo(PaymentMethod.VIETQR);
+    assertThat(contractService.createDraft(d.getTenancy().getId(), owner.getId()).current().content()).contains("VIETQR");
+    assertThatThrownBy(() -> transfers.confirm(owner.getId(), qr, "FT-123")).isInstanceOf(BusinessException.class);
+    assertThatThrownBy(() -> deposits.cash(id, owner.getId())).isInstanceOf(BusinessException.class);
+  }
+
+  @Test
+  void platformWebhookAuthenticatesRawBytesMatchesAndDeduplicates() throws Exception {
+    Long bank = bank("00012345099");
+    vnpayPayments.handleIpn(serviceIpn("PRO", null, ""));
+    Long bill = issuedStatement(tenant, YearMonth.from(RentalService.today()));
+    Long qr = transfers.open(tenant.getId(), "bill", bill);
+    var t = transferRecords.findById(qr).orElseThrow();
+    String body = """
+        {"id":15242,"gateway":"BIDV","accountNumber":"00012345099","transferType":"in",
+         "code":"%s","transferAmount":%s,"content":"test"}
+        """.formatted(t.getReference(),t.getAmount());
+    String timestamp = Long.toString(Instant.now().getEpochSecond());
+    var mac = javax.crypto.Mac.getInstance("HmacSHA256");
+    String secret = UUID.randomUUID().toString();
+    mac.init(new javax.crypto.spec.SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+    String signature = "sha256=" + HexFormat.of().formatHex(
+        mac.doFinal((timestamp + "." + body).getBytes(StandardCharsets.UTF_8)));
+    String key = "SEPAY_SECRET_" + bank;
+    String old = System.setProperty(key, secret);
+    try {
+      String path = "/sepay/webhook/" + bank;
+      mvc.perform(post(path).contentType("application/json").content(body+" ")
+          .header("X-SePay-Timestamp",timestamp).header("X-SePay-Signature",signature))
+          .andExpect(status().isUnauthorized());
+      assertThat(billingStatements.findById(bill).orElseThrow().getPaidAt()).isNull();
+      for (int i=0; i<2; i++)
+        mvc.perform(post(path).contentType("application/json").content(body)
+            .header("X-SePay-Timestamp",timestamp).header("X-SePay-Signature",signature))
+            .andExpect(status().isOk());
+    } finally {
+      if (old == null) System.clearProperty(key);
+      else System.setProperty(key, old);
+    }
+    assertThat(transfers.receipts(owner.getId())).hasSize(1);
+    assertThat(billingStatements.findById(bill).orElseThrow().getPaymentMethod()).isEqualTo(PaymentMethod.VIETQR);
+    assertThatThrownBy(() -> transfers.confirm(owner.getId(), qr, "FT123")).isInstanceOf(BusinessException.class);
+  }
+
+  @Test
+  void platformCancelledQrAndAmountMismatchRequireReview() {
+    var d = reserved();
+    var bank = bank("00071123456");
+    vnpayPayments.handleIpn(serviceIpn("PRO", null, ""));
+    Long qr = transfers.open(tenant.getId(), "deposit", d.getId());
+    var t = transferRecords.findById(qr).orElseThrow();
+    assertThat(transfers.reconcile(bank, "BIDV", "1234", t.getReference(), t.getAmount(), "11")).isFalse();
+    transfers.reconcile(bank, "BIDV", "00071123456", t.getReference(), BigDecimal.ONE, "12");
+    assertThat(deposit(d.getId()).getPaidAt()).isNull();
+    deposits.cancel(d.getId(), tenant.getId());
+    transfers.reconcile(bank, "BIDV", "00071123456", t.getReference(), t.getAmount(), "13");
+    assertThat(transfers.receipts(owner.getId())).extracting(BankReceipt::getOutcome)
+        .containsExactly("REVIEW", "AMOUNT");
+    assertThat(deposit(d.getId()).getStatus()).isEqualTo(DepositStatus.CANCELLED);
+    assertThat(rooms.findById(roomId).orElseThrow().getStatus()).isEqualTo(RoomStatus.AVAILABLE);
+  }
+
+  @Test
+  void platformCouponRenewUpgradeLimitAndExpiry() throws Exception {
+    String code = "AB" + owner.getId();
+    plans.coupon(admin.getId(), code, 10, RentalService.today(), true);
+    var ipn = serviceIpn("BASIC", null, code);
+    assertThat(ipn.getFirst("vnp_Amount")).isEqualTo("4410000");
+    mvc.perform(get("/landlord/services").params(ipn).with(user(owner.getEmail()).roles("LANDLORD")))
+        .andExpect(status().isOk());
+    assertThat(plans.limit(owner.getId())).isEqualTo(3);
+    ipn.set("vnp_Amount", "100");
+    assertThat(vnpayPayments.handleIpn(ipn).code()).isEqualTo("97");
+    ipn.set("vnp_SecureHash",signVnPayIpn(ipn));
+    assertThat(vnpayPayments.handleIpn(ipn).code()).isEqualTo("04");
+    ipn.set("vnp_Amount","4410000");
+    ipn.set("vnp_SecureHash",signVnPayIpn(ipn));
+    assertThat(vnpayPayments.handleIpn(ipn).code()).isEqualTo("00");
+    assertThat(vnpayPayments.handleIpn(ipn).code()).isEqualTo("02");
+    var first = plans.active(owner.getId()).orElseThrow();
+    assertThat(first.getRoomLimit()).isEqualTo(15);
+    vnpayPayments.handleIpn(serviceIpn("BASIC", null, ""));
+    assertThat(plans.active(owner.getId()).orElseThrow().getExpiresAt()).isAfter(first.getExpiresAt().plus(Duration.ofDays(29)));
+    vnpayPayments.handleIpn(serviceIpn("PRO", null, ""));
+    assertThat(plans.limit(owner.getId())).isEqualTo(50);
+    assertThatThrownBy(() -> serviceIpn("BASIC", null, "")).isInstanceOf(BusinessException.class);
+    tx.executeWithoutResult(s -> plans.active(owner.getId()).orElseThrow().setExpiresAt(Instant.now().plusSeconds(8000)));
+    renewals.run();
+    renewals.run();
+    assertThat(plans.active(owner.getId()).orElseThrow().getReminderDays()).isOne();
+    tx.executeWithoutResult(s -> plans.active(owner.getId()).orElseThrow().setExpiresAt(Instant.now().minusSeconds(1)));
+    assertThat(plans.limit(owner.getId())).isEqualTo(3);
+    assertThat(query.owned(owner.getId())).hasSize(1);
+    mvc.perform(get("/admin/services").with(user(admin.getEmail()).roles("ADMIN"))).andExpect(status().isOk());
+    mvc.perform(post("/landlord/services/buy").with(user(owner.getEmail()).roles("LANDLORD"))
+        .param("product","PRO")).andExpect(status().isForbidden());
+    assertThatThrownBy(() -> dashboard.admin(owner.getId())).isInstanceOf(BusinessException.class);
+  }
+
+  @Test
+  void platformPromotionsRespectVisibilityAndLatePayment() {
+    assertThatThrownBy(() -> vnpayPayments.startService(otherOwner.getId(), "VIP", roomId, "", "127.0.0.1"))
+        .isInstanceOf(BusinessException.class);
+    var before = dashboard.admin(admin.getId()).total();
+    vnpayPayments.handleIpn(serviceIpn("PREMIUM", roomId, ""));
+    assertThat(query.search(null,null,null,null,null,null,null,null,null,"newest",0)
+        .getContent().getFirst().id()).isEqualTo(roomId);
+    assertThat(query.detail(roomId, null).promotion()).isEqualTo(3);
+    assertThat(dashboard.admin(admin.getId()).total().subtract(before)).isEqualByComparingTo("100000");
+    var pending = serviceIpn("BUMP", roomId, "");
+    listingService.action(roomId, owner.getId(), "hide");
+    vnpayPayments.handleIpn(pending);
+    var late = dashboard.history(owner.getId()).getFirst();
+    assertThat(late.getState()).isEqualTo("REVIEW");
+    platform.refunded(admin.getId(), late.getId(), "Mã FT123");
+    assertThat(promotions.findByRoomId(roomId).orElseThrow().getBumpedAt()).isNull();
+    var plan = serviceIpn("PRO", null, "");
+    tx.executeWithoutResult(s -> orders.findByReference(plan.getFirst("vnp_TxnRef"))
+        .orElseThrow().setExpiresAt(Instant.now().minusSeconds(1)));
+    vnpayPayments.handleIpn(plan);
+    assertThat(plans.active(owner.getId())).isEmpty();
+    assertThat(dashboard.history(owner.getId()).getFirst().getState()).isEqualTo("REVIEW");
+    assertThat(dashboard.admin(admin.getId()).total().subtract(before)).isEqualByComparingTo("100000");
+  }
+
   private Long issuedStatement(Account targetTenant, YearMonth period) {
     Long tenancyId = activeTenancy(roomId, targetTenant);
     Long statementId = billing.createDraft(
