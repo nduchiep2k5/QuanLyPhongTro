@@ -4,7 +4,7 @@
 
 ## 1. Tình trạng bản bàn giao
 
-Đã xây dựng các luồng UC01–UC16: tài khoản, hồ sơ, tìm kiếm/chi tiết, yêu thích, yêu cầu thuê, bài đăng/kiểm duyệt, hồ sơ thuê, bảng kê tiền thuê theo tháng, đánh giá, tài khoản quản trị, danh mục và thống kê CSV. Source được biên dịch và `verify` trên JDK 21; kiểm thử nghiệp vụ và browser dùng H2 độc lập. **Chưa chạy migration hoặc integration test trên PostgreSQL 18.6 thật**. Xem `docs/KET_QUA_KIEM_THU.md` để phân biệt phần đã chạy và phần còn cần kiểm tra.
+Đã xây dựng các luồng UC01–UC16: tài khoản, hồ sơ, tìm kiếm/chi tiết, yêu thích, yêu cầu thuê, bài đăng/kiểm duyệt, hồ sơ thuê, bảng kê tiền thuê theo tháng, đánh giá, tài khoản quản trị, danh mục và thống kê CSV. Nhánh `feature/rental-deposit` bổ sung đặt cọc, quyết toán và xuất hợp đồng PDF. Bản này đã chạy Maven verify trên JDK 21 và kiểm thử tích hợp PostgreSQL 18.6 trong môi trường riêng. Xem [hướng dẫn và kết quả kiểm thử tiền cọc](docs/DAT_COC.md).
 
 H2 chỉ có scope test, không phải database vận hành và không được đóng gói trong JAR. Không tuyên bố bộ test H2 thay thế các partial unique index hoặc hành vi khóa của PostgreSQL.
 
@@ -89,10 +89,16 @@ Chủ trọ có thể nhập vĩ độ và kinh độ lấy từ bản đồ tro
 
 - **Khách/người thuê:** tìm phòng → xem chi phí, ảnh, tiện ích → đăng ký TENANT → lưu yêu thích/gửi yêu cầu → xem phản hồi. Khi chủ xác nhận nhận phòng, có thể đánh giá tại Hồ sơ thuê.
 - **Nhắn tin trực tiếp:** người thuê đăng nhập mở một phòng đang công khai rồi chọn “Nhắn tin cho chủ trọ”. Khách được đưa tới đăng nhập. Hộp thư nằm ở mục “Tin nhắn” trong menu người thuê và chủ trọ; mỗi người thuê chỉ có một cuộc trò chuyện với chủ của mỗi phòng. Hai bên tiếp tục đọc và trả lời lịch sử khi phòng bị ẩn/ngừng hiển thị. Bài bị chặn hoặc lưu trữ chỉ cho xem lịch sử. Tin nhắn văn bản tối đa 2.000 ký tự; trang trò chuyện tự cập nhật khoảng 8 giây/lần khi tab đang mở. Bản này chưa hỗ trợ tệp đính kèm hoặc email.
-- **Chủ trọ:** thêm phòng → thêm ảnh JPEG/PNG → gửi duyệt → quản trị duyệt → chủ chọn hiện bài → xử lý yêu cầu → xác nhận nhận phòng → kết thúc thuê. Sau kết thúc, bài được ẩn để cập nhật trước khi mở lại.
+- **Chủ trọ:** thêm phòng → thêm ảnh JPEG/PNG → gửi duyệt → quản trị duyệt → chủ chọn hiện bài → xử lý yêu cầu → thu cọc và ký hợp đồng nếu có cọc, hoặc xác nhận nhận phòng → kết thúc thuê. Sau kết thúc, bài được ẩn để cập nhật trước khi mở lại.
 - **Quản trị:** quản lý tài khoản, duyệt/từ chối/chặn bài có lý do, quản lý danh mục, ẩn/khôi phục đánh giá, thống kê theo khoảng ngày và xuất CSV.
-- **Hủy thuê:** TENANT hủy khi yêu cầu còn PENDING. Sau ACCEPTED, chủ hủy giữ phòng trong Hồ sơ thuê nếu người thuê chưa nhận phòng. ACTIVE dùng quy trình kết thúc thuê, không hủy giữ.
+- **Hủy thuê:** Người thuê có thể hủy khi chờ duyệt hoặc còn chờ trả cọc trong hạn. Sau ACCEPTED, chủ hủy giữ phòng trong Hồ sơ thuê nếu người thuê chưa nhận phòng. ACTIVE dùng quy trình kết thúc thuê, không hủy giữ.
 - **Sửa/xóa:** sửa nội dung bài đã duyệt cần duyệt lại và hủy yêu cầu đang chờ với lý do. Xóa phòng trên phạm vi bản này là lưu trữ, không xóa lịch sử thuê.
+
+### Tiền cọc phòng
+
+Chủ trọ đặt số tiền, thời hạn và điều khoản tại biểu mẫu phòng. Nhập 0 ₫ để tiếp tục luồng thuê cũ. Với tin có cọc dương, yêu cầu thuê mới đồng thời là yêu cầu cọc. Mở **Tiền cọc** trên thanh điều hướng để duyệt, theo dõi hạn, thanh toán hoặc quyết toán. Người thuê có thể trả trực tiếp hoặc dùng VNPAY Sandbox nếu đã cấu hình. Khi cả hai ký, phòng chuyển sang đang thuê.
+
+Trước khi chạy bản mới, kiểm tra và áp dụng Flyway V9 trên database phù hợp. Đọc [quy trình, cấu hình, xử lý tiền đến muộn và danh sách tệp](docs/DAT_COC.md). Hệ thống chỉ ghi sổ khoản hoàn sau khi chủ trọ xác nhận đã hoàn thủ công.
 
 ### Bảng kê tiền thuê theo tháng
 
@@ -122,9 +128,9 @@ Tài liệu: [Kết nối Cổng thanh toán VNPAY — PAY](https://sandbox.vnpa
 
 Với hồ sơ thuê được chấp nhận đang giữ phòng hoặc đang thuê, chủ trọ có thể tạo bản nháp từ mã/địa chỉ phòng, thông tin hai bên, ngày dự kiến, tiền thuê và tiền cọc đã chốt trong hồ sơ. Chủ trọ có thể lưu nội dung đã chỉnh thành phiên bản mới; các phiên bản cũ và xác nhận ký cũ được giữ bất biến. Cả hai bên xem cùng nội dung và hash SHA-256 của phiên bản hiện tại.
 
-Mỗi bên xác nhận riêng bằng tài khoản của mình, nhập lại mật khẩu hiện tại và chọn ô xác nhận đã đọc. Hệ thống lưu tài khoản, vai trò, thời điểm ký/xác thực, phiên bản và hash. Chỉ sau khi cả hai ký mới tải được bản cuối cùng dạng TXT kèm dấu vết xác nhận. Nội dung xác nhận trong ứng dụng **không phải chữ ký số được chứng thực**; chưa tích hợp nhà cung cấp chữ ký số.
+Mỗi bên xác nhận riêng bằng tài khoản của mình, nhập lại mật khẩu hiện tại và chọn ô xác nhận đã đọc. Hệ thống lưu tài khoản, vai trò, thời điểm ký/xác thực, phiên bản và hash. Chỉ sau khi cả hai ký mới tải được bản cuối cùng dạng PDF kèm dấu vết xác nhận. Nội dung xác nhận trong ứng dụng **không phải chữ ký số được chứng thực**; chưa tích hợp nhà cung cấp chữ ký số.
 
-Migration `V2__online_contracts.sql` tạo các bảng phiên bản và sự kiện ký append-only; `V3__contract_signer_identity_snapshots.sql` bổ sung snapshot tên/email người ký và chuẩn hóa kiểu cột hash. V2 được giữ nguyên checksum sau khi đã áp dụng; không chạy `flyway repair`. Các migration không tự tạo hợp đồng cho hồ sơ thuê cũ. Profile demo bật Flyway nên áp dụng migration khi khởi động. Với database hiện có ở profile mặc định, Flyway đang tắt: cần sao lưu, kiểm tra đúng schema rồi mới bật `MIGRATIONS_ENABLED=true` để áp dụng migration. Chủ trọ có thể bắt đầu hợp đồng cho hồ sơ cũ vẫn đang ở trạng thái được chấp nhận và đang giữ/đang thuê; hồ sơ đã kết thúc hoặc hủy vẫn giữ nguyên và không thể tạo hợp đồng mới. Các thao tác nhận phòng, hủy giữ và kết thúc thuê hiện hữu không phụ thuộc vào hợp đồng.
+Migration `V2__online_contracts.sql` tạo các bảng phiên bản và sự kiện ký append-only; `V3__contract_signer_identity_snapshots.sql` bổ sung snapshot tên/email người ký và chuẩn hóa kiểu cột hash. V2 được giữ nguyên checksum sau khi đã áp dụng; không chạy `flyway repair`. Các migration không tự tạo hợp đồng cho hồ sơ thuê cũ. Profile demo bật Flyway nên áp dụng migration khi khởi động. Với database hiện có ở profile mặc định, Flyway đang tắt: cần sao lưu, kiểm tra đúng schema rồi mới bật `MIGRATIONS_ENABLED=true` để áp dụng migration. Chủ trọ có thể bắt đầu hợp đồng cho hồ sơ cũ vẫn đang ở trạng thái được chấp nhận và đang giữ/đang thuê; hồ sơ đã kết thúc hoặc hủy vẫn giữ nguyên và không thể tạo hợp đồng mới. Hồ sơ không có giao dịch cọc giữ nguyên quy trình nhận phòng cũ.
 
 ## 6. Khôi phục mật khẩu
 
@@ -156,7 +162,7 @@ Tạo một database test **riêng và mới**, ví dụ `quanlyphongtro_test`, 
 
 Lệnh này chạy migration và các test kế thừa luồng nghiệp vụ cộng kiểm tra chỉ mục/ràng buộc native. Không có drop/truncate trong bộ native, nhưng có tạo tài khoản/phòng và ghi dữ liệu fixture; cần quyền tạo bảng/index. Test H2 mặc định có `create-drop` chỉ trên DB in-memory.
 
-Nếu test PostgreSQL thất bại, giữ log `target/surefire-reports`, không tự bật baseline hoặc sửa checksum để bỏ qua lỗi. Những kiểm tra này chưa được chạy trong môi trường bàn giao; kết quả trên máy bạn mới xác nhận tính tương thích PostgreSQL 18.6.
+Nếu test PostgreSQL thất bại, giữ log `target/surefire-reports`, không tự bật baseline hoặc sửa checksum để bỏ qua lỗi. Dùng database trống mới cho từng lần chạy để tránh trùng dữ liệu mẫu.
 
 ## 10. Cấu hình an toàn và giới hạn
 
@@ -164,7 +170,7 @@ Nếu test PostgreSQL thất bại, giữ log `target/surefire-reports`, không 
 - Profile demo/test được tách biệt. H2 và các biến preview của môi trường kiểm thử không được đóng gói làm cấu hình vận hành.
 - Ảnh tối đa 10/phòng, 5 MB/ảnh, 20 triệu pixel; chấp nhận JPEG/PNG, chuyển thành PNG; ảnh bài ẩn/chặn chỉ chủ sở hữu và ADMIN xem được.
 - Password BCrypt, login session, CSRF, kiểm tra ownership, kiểm tra account bị khóa mỗi request; không dùng JWT vì đây là website server-render.
-- Không thu CCCD/ngân hàng, không tích hợp chữ ký số được chứng thực, không tạo hóa đơn/thu tiền. Hợp đồng lưu xác nhận trong ứng dụng, không phải xác nhận pháp lý từ nhà cung cấp chữ ký số. Thống kê là hoạt động hệ thống, không phải doanh thu thực thu.
+- Không thu CCCD/ngân hàng, không tích hợp chữ ký số được chứng thực, chỉ ghi nhận thu trực tiếp hoặc dùng VNPAY Sandbox. Hợp đồng lưu xác nhận trong ứng dụng, không phải xác nhận pháp lý từ nhà cung cấp chữ ký số. Thống kê là hoạt động hệ thống, không phải doanh thu thực thu.
 - Quy trình thuê một phòng vật lý có một người đại diện, không quản lý nhiều hợp đồng đang hoạt động hoặc nhiều đợt đặt trước cùng lúc.
 - Email đăng nhập và role chưa cho tự đổi. Avatar là trường mở rộng chưa có màn upload. Bản đồ là liên kết mở bằng tọa độ tùy chọn.
 - Kiểm thử browser hiện đã kiểm tra các luồng chính, không phải pentest hoặc kiểm thử tải. Quản lý danh sách dùng cách truy vấn đơn giản phù hợp quy mô đồ án; tối ưu khi dữ liệu lớn là bước sau.
