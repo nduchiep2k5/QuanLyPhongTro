@@ -104,8 +104,6 @@ create table owner_plans (
   product varchar(32) not null,
   room_limit integer not null check (room_limit>0),
   expires_at timestamptz not null,
-  term_price numeric(14,2) not null check (term_price>0),
-  term_days integer not null check (term_days>0),
   reminder_days integer not null
 );
 

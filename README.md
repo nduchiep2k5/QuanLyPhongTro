@@ -8,7 +8,7 @@
 
 - Chủ trọ đăng ký tài khoản tại **Ngân hàng**, quản trị viên đối chiếu tại **Dịch vụ & ngân hàng**. Người thuê mở VietQR trong mục cọc hoặc bảng kê. Tiền chuyển trực tiếp cho chủ trọ. Mã QR có thể dùng chuyển tiền thật, kể cả khi website đang dùng VNPAY Sandbox.
 - Mua gói, gia hạn và quảng bá trong **Dịch vụ**. VNPAY Sandbox xử lý phí website. Số liệu quản trị là số liệu thử nghiệm.
-- Sao lưu trước khi áp dụng Flyway V10. Xem [hướng dẫn cấu hình và kiểm thử](docs/DICH_VU.md) trước khi dùng tài khoản ngân hàng.
+- Sao lưu trước khi áp dụng Flyway đến V11. Xem [hướng dẫn cấu hình và kiểm thử](docs/DICH_VU.md) trước khi dùng tài khoản ngân hàng.
 
 Đã xây dựng các luồng UC01–UC16: tài khoản, hồ sơ, tìm kiếm/chi tiết, yêu thích, yêu cầu thuê, bài đăng/kiểm duyệt, hồ sơ thuê, bảng kê tiền thuê theo tháng, đánh giá, tài khoản quản trị, danh mục và thống kê CSV. Nhánh `feature/rental-deposit` bổ sung đặt cọc, quyết toán và xuất hợp đồng PDF. Bản này đã chạy Maven verify trên JDK 21 và kiểm thử tích hợp PostgreSQL 18.6 trong môi trường riêng. Xem [hướng dẫn và kết quả kiểm thử tiền cọc](docs/DAT_COC.md).
 
@@ -104,7 +104,7 @@ Chủ trọ có thể nhập vĩ độ và kinh độ lấy từ bản đồ tro
 
 Chủ trọ đặt số tiền, thời hạn và điều khoản tại biểu mẫu phòng. Nhập 0 ₫ để tiếp tục luồng thuê cũ. Với tin có cọc dương, yêu cầu thuê mới đồng thời là yêu cầu cọc. Mở **Tiền cọc** trên thanh điều hướng để duyệt, theo dõi hạn, thanh toán hoặc quyết toán. Người thuê có thể trả trực tiếp hoặc quét VietQR của chủ trọ đã xác minh. Khi cả hai ký, phòng chuyển sang đang thuê.
 
-Trước khi chạy bản mới, kiểm tra và áp dụng Flyway đến V10 trên database phù hợp. Đọc [quy trình, cấu hình, xử lý tiền đến muộn và danh sách tệp](docs/DAT_COC.md). Hệ thống chỉ ghi sổ khoản hoàn sau khi chủ trọ xác nhận đã hoàn thủ công.
+Trước khi chạy bản mới, kiểm tra và áp dụng Flyway đến V11 trên database phù hợp. Đọc [quy trình, cấu hình, xử lý tiền đến muộn và danh sách tệp](docs/DAT_COC.md). Hệ thống chỉ ghi sổ khoản hoàn sau khi chủ trọ xác nhận đã hoàn thủ công.
 
 ### Bảng kê tiền thuê theo tháng
 

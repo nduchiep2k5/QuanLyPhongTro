@@ -2,6 +2,10 @@
 
 Nhánh `feature/platform-services` kế thừa `feature/rental-deposit` tại `d0bd8e1`. Các màn hình dùng Spring MVC, Thymeleaf và phiên đăng nhập của Trọ Việt.
 
+## Nâng cấp từ V10
+
+V10 gốc có checksum `1221590281`. V11 bổ sung `owner_plans.term_price` và `term_days` theo đơn đăng ký đã thanh toán gần nhất của cùng chủ trọ và gói. Nếu thiếu đơn đối ứng, PostgreSQL sẽ hủy giao dịch nâng cấp để kiểm tra dữ liệu. Nếu môi trường từng chạy bản thử V10 có checksum `1881671705`, hãy giữ nguyên dữ liệu và đối chiếu bản sao lưu trước khi nâng cấp riêng. Không dùng Flyway repair.
+
 ## Tiền chuyển cho ai?
 
 | Khoản | Bên nhận | Cách ghi nhận |
@@ -13,7 +17,7 @@ Nhánh `feature/platform-services` kế thừa `feature/rental-deposit` tại `d
 
 ## Cấu hình
 
-1. Sao lưu dữ liệu, kiểm tra cấu hình kết nối và lịch sử Flyway. Dùng Java 21. Bật `MIGRATIONS_ENABLED=true` trên database đã kiểm tra để chạy đến V10. Profile demo dùng database riêng đuôi `_demo`. Không sửa checksum hay dùng repair.
+1. Sao lưu dữ liệu, kiểm tra cấu hình kết nối và lịch sử Flyway. Dùng Java 21. Bật `MIGRATIONS_ENABLED=true` trên database đã kiểm tra để chạy đến V11. Profile demo dùng database riêng đuôi `_demo`. Không sửa checksum hay dùng repair.
 2. Cấu hình biến môi trường trong shell hoặc IntelliJ. Spring Boot không tự đọc `.env`. Xem [.env.example](../.env.example). Không đưa khóa thật vào Git.
 3. Muốn thử dịch vụ, cấu hình `VNPAY_ENABLED=true`, `VNPAY_TMN_CODE`, `VNPAY_HASH_SECRET` và `APP_BASE_URL` HTTPS. Đăng ký IPN GET `/vnpay/ipn`. Trình duyệt trở về `/landlord/services` chỉ đọc trạng thái. VNPAY cho người thuê mặc định tắt. Hai profile kiểm thử bật `app.vnpay.legacy-rent` để kiểm tra hồi quy V9. IPN cũ vẫn được tiếp nhận theo mã tham chiếu.
 4. Để gửi thư nhắc hạn, cấu hình SMTP theo README. `APP_PLANS_CRON` mặc định chạy đầu mỗi giờ theo giờ Việt Nam. Hệ thống nhắc ở các mốc còn 7, 3, 1 ngày, mỗi mốc một lần trong kỳ. Lịch chạy trễ chỉ nhắc mốc gần nhất. Sau khi gia hạn, bộ đếm được đặt lại. Lỗi gửi thư được ghi log, không tự gửi lại. Dùng `MAIL_MODE=local` để tắt SMTP.
