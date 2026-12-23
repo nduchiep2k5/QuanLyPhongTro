@@ -17,6 +17,7 @@ import org.springframework.web.multipart.MultipartFile;
 @RequiredArgsConstructor
 @Transactional
 public class ListingService {
+  private final PlanService plans;
   private final RoomRepository rooms;
   private final ListingRepository listings;
   private final CategoryRepository categories;
@@ -29,6 +30,7 @@ public class ListingService {
   private final ModerationEventRepository events;
 
   public Long save(Long owner, Forms.RoomForm f, List<MultipartFile> files) {
+    if (f.getRoomId() == null) plans.checkCapacity(owner);
     var actor = access.role(owner, Role.LANDLORD);
     Room r;
     Listing l;
@@ -145,6 +147,7 @@ public class ListingService {
   }
 
   public void action(Long roomId, Long owner, String action) {
+    if ("restore".equals(action)) plans.checkCapacity(owner);
     var r = rooms.lock(roomId).orElseThrow(AccessService::missing);
     access.owner(r, owner);
     var l = listings.findByRoomId(roomId).orElseThrow();

@@ -64,6 +64,13 @@
     </form>
   </article>
 
+  <article class="panel" th:if="${!ownerRoute and statement.status != 'DRAFT' and statement.paidAt == null}">
+    <h2>Chuyển khoản cho chủ trọ</h2>
+    <form th:action="@{/tenant/transfers/bill/{id}(id=${statement.id})}" method="post">
+      <button>Mở VietQR thanh toán bảng kê</button>
+    </form>
+    <a th:href="@{/tenant/transfers}">Lịch sử chuyển khoản</a>
+  </article>
   <article class="panel" th:if="${ownerRoute and statement.status != 'DRAFT' and statement.paidAt == null}">
     <h2>Xác nhận thu tiền mặt</h2>
     <p>Chỉ xác nhận sau khi đã nhận đủ tổng tiền của bảng kê.</p>

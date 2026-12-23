@@ -42,6 +42,22 @@ public class VnPayPaymentService {
   private final VnPayProperties properties;
   private final Clock clock;
   private final DepositService deposits;
+  private final PlatformPaymentService platform;
+
+  @Value("${app.vnpay.legacy-rent:false}")
+  private boolean legacyRent;
+
+  public boolean rentEnabled() {
+    return legacyRent && enabled();
+  }
+
+  @Transactional
+  public String startService(Long owner, String product, Long roomId, String coupon, String ip) {
+    requireEnabled();
+    var order = platform.begin(owner, product, roomId, coupon);
+    return checkout(order.getReference(), toVnPayAmount(order.getAmount()), "Dich vu " + product,
+        "/landlord/services", ip, order.getCreatedAt(), order.getExpiresAt());
+  }
 
   @Value("${app.base-url:http://localhost:8080}")
   private String baseUrl;
@@ -70,7 +86,7 @@ public class VnPayPaymentService {
 
   @Transactional
   public String startPayment(Long statementId, Long tenantId, String remoteAddress) {
-    requireEnabled();
+    if (!rentEnabled()) throw new BusinessException("Vui lòng dùng VietQR hoặc trả trực tiếp.");
     access.role(tenantId, Role.TENANT);
     BillingStatement statement = statements.lockById(statementId).orElseThrow(AccessService::missing);
     requireTenant(statement, tenantId);
@@ -107,7 +123,7 @@ public class VnPayPaymentService {
 
   @Transactional
   public String startDeposit(Long id, Long tenantId, String remoteAddress) {
-    requireEnabled();
+    if (!rentEnabled()) throw new BusinessException("Vui lòng dùng VietQR hoặc trả trực tiếp.");
     var attempt = deposits.checkout(id, tenantId);
     return checkout(attempt.getReference(), toVnPayAmount(attempt.getAmount()),
         "Dat coc phong " + id, "/tenant/deposits", remoteAddress,
@@ -145,6 +161,7 @@ public class VnPayPaymentService {
 
     String reference = data.get("vnp_TxnRef");
     if (reference == null || reference.isBlank()) return new IpnResponse("01", "Order not found");
+    if (reference.startsWith("DV")) return platform.ipn(reference, data);
     if (reference.startsWith("DC")) {
       Instant paidAt;
       try {

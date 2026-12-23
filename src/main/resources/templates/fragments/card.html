@@ -9,6 +9,7 @@
 </span>
 </a>
 <div class="card-body">
+<span class="badge" th:if="${r.promotion > 0}" th:text="${r.promotion == 3 ? 'Tài trợ · VIP đặc biệt' : (r.promotion == 2 ? 'Tài trợ · VIP' : 'Tài trợ · Nổi bật')}"></span>
 <p class="location" th:text="${r.ward + ' · ' + r.province}">
 </p>
 <h3>

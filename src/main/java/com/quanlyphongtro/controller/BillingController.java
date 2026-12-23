@@ -113,7 +113,7 @@ public class BillingController {
     model.addAttribute("billingForm", draftForm(statement));
     model.addAttribute("receiptForm", receiptForm(statement));
     model.addAttribute("ownerRoute", role == Role.LANDLORD);
-    model.addAttribute("vnpayEnabled", vnpay.enabled());
+    model.addAttribute("vnpayEnabled", vnpay.rentEnabled());
     model.addAttribute(
         "paymentAttempts", vnpay.attemptsForStatement(id, auth.current(authentication).getId(), role));
     return "billing/detail";

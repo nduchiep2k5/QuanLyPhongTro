@@ -37,7 +37,8 @@ public final class Views {
       String ownerPhone,
       List<Image> images,
       List<String> amenities,
-      String moderationReason) {}
+      String moderationReason,
+      int promotion) {}
 
   public record RequestRow(
       Long id,

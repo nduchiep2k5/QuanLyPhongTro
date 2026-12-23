@@ -48,7 +48,8 @@ public class ViewMapper {
             .map(i -> new Image(i.getId(), i.getAltText(), i.isCover()))
             .toList(),
         amenities.findByRoomId(r.getId()).stream().map(a -> a.getAmenity().getName()).toList(),
-        l.getModerationReason());
+        l.getModerationReason(),
+        r.getPromotion() == null ? 0 : r.getPromotion().rank(java.time.Instant.now()));
   }
 
   public RequestRow request(RentalRequest q) {

@@ -32,7 +32,7 @@ public class DepositController {
   private String show(Authentication a, Model model, boolean owner) {
     model.addAttribute("owner", owner);
     model.addAttribute("overview", queries.overview(auth.current(a).getId(), owner));
-    model.addAttribute("vnpayEnabled", payments.enabled());
+    model.addAttribute("vnpayEnabled", payments.rentEnabled());
     return "rental/deposits";
   }
 

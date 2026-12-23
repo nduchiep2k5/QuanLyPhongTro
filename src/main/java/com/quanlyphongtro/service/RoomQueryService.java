@@ -104,6 +104,8 @@ public class RoomQueryService {
               throw new com.quanlyphongtro.exception.BusinessException("Sắp xếp không hợp lệ.");
         };
     Sort.Direction dir = "priceAsc".equals(order) ? Sort.Direction.ASC : Sort.Direction.DESC;
+    boolean promoted = "createdAt".equals(field) && !"nearest".equals(order);
+    var now = java.time.Instant.now();
     Specification<Listing> spec =
         (l, query, cb) -> {
           var r = l.join("room");
@@ -144,11 +146,20 @@ public class RoomQueryService {
                   .where(cb.equal(ra.get("room"), r), cb.equal(ra.get("amenity").get("id"), aid));
               p.add(cb.exists(sub));
             }
+          if (promoted && !radiusSearch && query.getResultType() != Long.class) {
+            var ad = r.join("promotion", JoinType.LEFT);
+            var priority = cb.<Integer>selectCase()
+                .when(cb.greaterThan(ad.get("premiumUntil"), now), 3)
+                .when(cb.greaterThan(ad.get("vipUntil"), now), 2)
+                .otherwise(0);
+            query.orderBy(cb.desc(priority), cb.desc(cb.coalesce(ad.get("bumpedAt"), l.get("createdAt"))),
+                cb.asc(l.get("id")));
+          }
           return cb.and(p.toArray(Predicate[]::new));
         };
     if (!radiusSearch)
       return listings
-          .findAll(spec, PageRequest.of(page, 12, Sort.by(dir, field).and(Sort.by("id"))))
+          .findAll(spec, PageRequest.of(page, 12, promoted ? Sort.unsorted() : Sort.by(dir, field).and(Sort.by("id"))))
           .map(mapper::card);
 
     var matched = listings.findAll(spec).stream()
@@ -162,7 +173,16 @@ public class RoomQueryService {
           else if ("priceAsc".equals(order)) cmp = a.listing().getMonthlyRent().compareTo(b.listing().getMonthlyRent());
           else if ("priceDesc".equals(order)) cmp = b.listing().getMonthlyRent().compareTo(a.listing().getMonthlyRent());
           else if ("area".equals(order)) cmp = b.listing().getRoom().getArea().compareTo(a.listing().getRoom().getArea());
-          else cmp = b.listing().getCreatedAt().compareTo(a.listing().getCreatedAt());
+          else {
+            var first = a.listing().getRoom().getPromotion();
+            var second = b.listing().getRoom().getPromotion();
+            int x = first == null ? 0 : first.rank(now);
+            int y = second == null ? 0 : second.rank(now);
+            cmp = Integer.compare(y < 2 ? 0 : y, x < 2 ? 0 : x);
+            if (cmp == 0) cmp = (second != null && second.getBumpedAt() != null
+                ? second.getBumpedAt() : b.listing().getCreatedAt()).compareTo(
+                    first != null && first.getBumpedAt() != null ? first.getBumpedAt() : a.listing().getCreatedAt());
+          }
           return cmp != 0 ? cmp : a.listing().getId().compareTo(b.listing().getId());
         }).toList();
     int from = Math.min(page * 12, matched.size());

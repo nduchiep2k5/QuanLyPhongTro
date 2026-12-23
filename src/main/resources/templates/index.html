@@ -50,6 +50,7 @@
 <div>
 <p class="eyebrow">KHÁM PHÁ</p>
 <h2>Phòng trọ đang cho thuê</h2>
+<p class="muted" th:if="${!page.empty and page.content[0].promotion == 3}">Ưu tiên đầu trang cho tin VIP đặc biệt đang còn phòng.</p>
 </div>
 <a th:href="@{/rooms}">Xem tất cả →</a>
 </div>
