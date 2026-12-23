@@ -3,6 +3,7 @@ package com.quanlyphongtro.service;
 import com.quanlyphongtro.dto.Forms;
 import com.quanlyphongtro.entity.BillingStatement;
 import com.quanlyphongtro.entity.Listing;
+import com.quanlyphongtro.entity.RentalRenewal;
 import com.quanlyphongtro.entity.Tenancy;
 import com.quanlyphongtro.enums.BillingStatementStatus;
 import com.quanlyphongtro.enums.PaymentMethod;
@@ -13,13 +14,17 @@ import com.quanlyphongtro.exception.BusinessException;
 import com.quanlyphongtro.repository.BillingStatementRepository;
 import com.quanlyphongtro.repository.ListingRepository;
 import com.quanlyphongtro.repository.RoomRepository;
+import com.quanlyphongtro.repository.RentalRenewalRepository;
 import com.quanlyphongtro.repository.TenancyRepository;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.*;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -37,9 +42,14 @@ public class BillingService {
   private final RoomRepository rooms;
   private final BillingStatementRepository statements;
   private final AccessService access;
+  private final RentalRenewalRepository renewals;
 
   public record ActiveTenancyView(
-      Long id, String title, String tenantName, String address, BigDecimal rent, String waterMethod) {}
+      Long id, String roomCode, String title, String tenantName, String address, BigDecimal rent,
+      String waterMethod) {}
+
+  public record FinalReadingView(Long id, String title, String tenantName, String meterPeriod,
+      BigDecimal electricityStart, BigDecimal waterStart) {}
 
   public record BillingRoomView(Long id, String label) {}
 
@@ -62,6 +72,11 @@ public class BillingService {
       String tenantName,
       String address,
       String period,
+      String meterPeriod,
+      boolean advanceBilling,
+      boolean closingUtilities,
+      boolean utilitiesAlreadyBilled,
+      LocalDate requestedDueDate,
       LocalDate dueDate,
       String status,
       BigDecimal electricityStart,
@@ -101,12 +116,14 @@ public class BillingService {
               Listing listing = listings.findByRoomId(t.getRoom().getId()).orElseThrow();
               return new ActiveTenancyView(
                   t.getId(),
+                  t.getRoom().getCode(),
                   t.getRequest().getTitleSnapshot(),
                   t.getTenant().getFullName(),
                   t.getRoomAddressSnapshot(),
                   t.getMonthlyRentSnapshot(),
                   listing.getWaterBillingMethod().name());
             })
+        .sorted(Comparator.comparing(ActiveTenancyView::roomCode, String.CASE_INSENSITIVE_ORDER))
         .toList();
   }
 
@@ -165,58 +182,200 @@ public class BillingService {
     requireActiveOwner(tenancy, ownerId);
     YearMonth period = parsePeriod(form.getPeriod());
     validatePeriod(tenancy, period);
-    validateReadings(tenancy, form.getElectricityStart(), form.getElectricityEnd(),
-        form.getWaterStart(), form.getWaterEnd(), form.getWaterPersonCount());
     LocalDate periodStart = period.atDay(1);
     if (statements.existsByTenancyIdAndPeriodStart(tenancyId, periodStart))
       throw new BusinessException("Kỳ này đã có bảng kê cho hồ sơ thuê.");
 
     var statement = new BillingStatement();
     statement.setTenancy(tenancy);
-    statement.setPeriodStart(periodStart);
-    statement.setElectricityStart(form.getElectricityStart());
-    statement.setElectricityEnd(form.getElectricityEnd());
-    statement.setWaterStart(form.getWaterStart());
-    statement.setWaterEnd(form.getWaterEnd());
-    statement.setWaterPersonCount(form.getWaterPersonCount());
+    setDraftFields(statement, period, form);
     statement.setStatus(BillingStatementStatus.DRAFT);
     return statements.saveAndFlush(statement).getId();
+  }
+
+  @Transactional(readOnly = true)
+  public List<FinalReadingView> closingTenancies(Long ownerId) {
+    access.role(ownerId, Role.LANDLORD);
+    return tenancies.findByRoomLandlordIdAndStatusOrderByCreatedAtDesc(ownerId, TenancyStatus.COMPLETED)
+        .stream().map(t -> {
+          var period = closingPeriod(t);
+          if (period == null) return null;
+          var previous = statements.findByTenancyIdAndMeterPeriod(t.getId(), period.minusMonths(2).atDay(1));
+          return new FinalReadingView(t.getId(), t.getRequest().getTitleSnapshot(),
+              t.getTenant().getFullName(), period.minusMonths(1).toString(),
+              previous.map(BillingStatement::getElectricityEnd).orElse(null),
+              previous.map(BillingStatement::getWaterEnd).orElse(null));
+        }).filter(Objects::nonNull).toList();
+  }
+
+  public Long createClosingDraft(Long tenancyId, Long ownerId, Forms.BillingDraft form) {
+    var tenancy = tenancies.lockById(tenancyId).orElseThrow(AccessService::missing);
+    access.owner(tenancy.getRoom(), ownerId);
+    var period = closingPeriod(tenancy);
+    if (period == null) throw new BusinessException("Hồ sơ không có kỳ điện nước cuối còn cần lập bảng kê.");
+    var statement = new BillingStatement();
+    statement.setTenancy(tenancy);
+    statement.setClosingUtilities(true);
+    statement.setStatus(BillingStatementStatus.DRAFT);
+    form.setAdvanceBilling(true);
+    setDraftFields(statement, period, form);
+    return statements.saveAndFlush(statement).getId();
+  }
+
+  private YearMonth closingPeriod(Tenancy tenancy) {
+    if (tenancy.getStatus() != TenancyStatus.COMPLETED || tenancy.getEndDate() == null) return null;
+    var last = statements.findFirstByTenancyIdAndStatusOrderByPeriodStartDesc(
+        tenancy.getId(), BillingStatementStatus.ISSUED).orElse(null);
+    if (last == null || !last.isAdvanceBilling()) return null;
+    var readings = YearMonth.from(tenancy.getEndDate());
+    if (statements.findByTenancyIdAndMeterPeriod(tenancy.getId(), readings.atDay(1)).isPresent()
+        || statements.existsByTenancyIdAndPeriodStart(tenancy.getId(), readings.plusMonths(1).atDay(1))) return null;
+    return readings.plusMonths(1);
   }
 
   public void updateDraft(Long statementId, Long ownerId, Forms.BillingDraft form) {
     Long tenancyId = statements.tenancyIdFor(statementId).orElseThrow(AccessService::missing);
     var tenancy = tenancies.lockById(tenancyId).orElseThrow(AccessService::missing);
-    requireActiveOwner(tenancy, ownerId);
+    access.owner(tenancy.getRoom(), ownerId);
     var statement = statements.lockById(statementId).orElseThrow(AccessService::missing);
     requireDraft(statement);
     YearMonth period = parsePeriod(form.getPeriod());
-    validatePeriod(tenancy, period);
+    if (statement.isClosingUtilities()) {
+      form.setAdvanceBilling(true);
+      period = YearMonth.from(statement.getPeriodStart());
+    } else {
+      requireActiveOwner(tenancy, ownerId);
+      validatePeriod(tenancy, period);
+    }
     LocalDate periodStart = period.atDay(1);
     if (!periodStart.equals(statement.getPeriodStart())
         && statements.existsByTenancyIdAndPeriodStartAndIdNot(tenancyId, periodStart, statementId))
       throw new BusinessException("Kỳ này đã có bảng kê cho hồ sơ thuê.");
-    validateReadings(tenancy, form.getElectricityStart(), form.getElectricityEnd(),
-        form.getWaterStart(), form.getWaterEnd(), form.getWaterPersonCount());
-    statement.setPeriodStart(periodStart);
-    statement.setElectricityStart(form.getElectricityStart());
-    statement.setElectricityEnd(form.getElectricityEnd());
-    statement.setWaterStart(form.getWaterStart());
-    statement.setWaterEnd(form.getWaterEnd());
+    setDraftFields(statement, period, form);
+  }
+
+  public record ReadingSuggestion(BigDecimal electricityStart, boolean advanceBilling,
+      BigDecimal alreadyBilledWaterEnd) {}
+
+  @Transactional(readOnly = true)
+  public ReadingSuggestion readingSuggestion(Long tenancyId, Long owner, String requestedPeriod,
+      Boolean advanceBilling) {
+    var tenancy = tenancies.findById(tenancyId).orElseThrow(AccessService::missing);
+    requireActiveOwner(tenancy, owner);
+    var period = parsePeriod(requestedPeriod);
+    validatePeriod(tenancy, period);
+    var previous = statements.findByTenancyIdAndPeriodStart(tenancyId, period.minusMonths(1).atDay(1));
+    boolean advance = advanceBilling != null ? advanceBilling
+        : previous.map(BillingStatement::isAdvanceBilling).orElse(false);
+    var alreadyBilled = advance ? previous.filter(BillingService::issuedSamePeriod) : Optional.<BillingStatement>empty();
+    if (alreadyBilled.isPresent()) {
+      var bill = alreadyBilled.get();
+      return new ReadingSuggestion(bill.getElectricityEnd(), true, bill.getWaterEnd());
+    }
+    return new ReadingSuggestion(previousElectricity(tenancyId, meterPeriod(period, advance)), advance, null);
+  }
+
+  private static boolean issuedSamePeriod(BillingStatement statement) {
+    return !statement.isAdvanceBilling() && statement.getStatus() == BillingStatementStatus.ISSUED;
+  }
+
+  private static YearMonth meterPeriod(YearMonth period, boolean advance) {
+    return advance ? period.minusMonths(1) : period;
+  }
+
+  private BigDecimal previousElectricity(Long tenancyId, YearMonth meterPeriod) {
+    return statements.findByTenancyIdAndMeterPeriod(tenancyId, meterPeriod.minusMonths(1).atDay(1))
+        .map(BillingStatement::getElectricityEnd).orElse(null);
+  }
+
+  private void setDraftFields(BillingStatement statement, YearMonth period, Forms.BillingDraft form) {
+    var tenancy = statement.getTenancy();
+    var readingsPeriod = meterPeriod(period, form.isAdvanceBilling());
+    Long tenancyId = tenancy.getId();
+    if (!form.isAdvanceBilling()
+        && statements.findByTenancyIdAndPeriodStart(tenancyId, period.minusMonths(1).atDay(1))
+            .filter(BillingStatement::isAdvanceBilling).isPresent())
+      throw new BusinessException("Kỳ trước đã thu tiền phòng đầu tháng. Hãy tiếp tục cách này để thu điện nước tháng trước.");
+    if (form.isAdvanceBilling() && !statement.isClosingUtilities()
+        && statements.findByTenancyIdAndPeriodStart(tenancyId, period.plusMonths(1).atDay(1))
+            .filter(next -> !next.isAdvanceBilling()).isPresent())
+      throw new BusinessException("Kỳ tiếp theo đã lập theo cách thu cùng kỳ. Cần giữ cách thu để không bỏ sót chỉ số.");
+    var duplicate = statements.findByTenancyIdAndMeterPeriod(tenancyId, readingsPeriod.atDay(1))
+        .filter(existing -> !Objects.equals(existing.getId(), statement.getId()));
+    boolean alreadyBilled = duplicate.filter(BillingService::issuedSamePeriod).isPresent()
+        && form.isAdvanceBilling() && !statement.isClosingUtilities();
+    if (duplicate.isPresent() && !alreadyBilled)
+      throw new BusinessException("Chỉ số kỳ " + readingsPeriod + " đã có trong bảng kê khác của hồ sơ.");
+    LocalDate requestedDueDate = form.getRequestedDueDate();
+    if (requestedDueDate != null && (requestedDueDate.isBefore(period.atDay(1))
+        || requestedDueDate.getYear() > 9999))
+      throw new BusinessException("Hạn thanh toán phải từ ngày đầu kỳ bảng kê trở đi.");
+    BigDecimal electricityStart = form.getElectricityStart();
+    BigDecimal electricityEnd = form.getElectricityEnd();
+    BigDecimal waterStart = form.getWaterStart();
+    BigDecimal waterEnd = form.getWaterEnd();
+    if (alreadyBilled) {
+      electricityEnd = duplicate.get().getElectricityEnd();
+      electricityStart = electricityEnd;
+      waterEnd = duplicate.get().getWaterEnd();
+      waterStart = waterEnd;
+    }
+    if (electricityStart == null) electricityStart = previousElectricity(tenancyId, readingsPeriod);
+    validateReadings(tenancy, electricityStart, electricityEnd, waterStart, waterEnd, form.getWaterPersonCount());
+    if (readingsPeriod.isBefore(YearMonth.from(tenancy.getActualStartDate()))
+        && (electricityStart.compareTo(electricityEnd) != 0 || waterStart.compareTo(waterEnd) != 0))
+      throw new BusinessException("Kỳ trước khi nhận phòng chỉ dùng để ghi chỉ số bàn giao. Hãy nhập chỉ số đầu và cuối bằng nhau.");
+    statement.setPeriodStart(period.atDay(1));
+    statement.setMeterPeriod(alreadyBilled ? null : readingsPeriod.atDay(1));
+    statement.setAdvanceBilling(form.isAdvanceBilling());
+    statement.setRequestedDueDate(requestedDueDate);
+    statement.setElectricityStart(electricityStart);
+    statement.setElectricityEnd(electricityEnd);
+    statement.setWaterStart(waterStart);
+    statement.setWaterEnd(waterEnd);
     statement.setWaterPersonCount(form.getWaterPersonCount());
+  }
+
+  private BigDecimal monthlyRent(Tenancy tenancy, YearMonth month) {
+    var rates = renewals.findByTenancyIdOrderByIdDesc(tenancy.getId()).stream()
+        .filter(r -> r.getState() == RentalRenewal.State.SIGNED && !r.getStartsOn().isAfter(month.atEndOfMonth()))
+        .sorted(Comparator.comparing(RentalRenewal::getStartsOn)).toList();
+    BigDecimal weighted = BigDecimal.ZERO;
+    BigDecimal rate = tenancy.getMonthlyRentSnapshot();
+    LocalDate from = month.atDay(1);
+    for (var change : rates) {
+      if (change.getStartsOn().isAfter(from)) {
+        long days = java.time.temporal.ChronoUnit.DAYS.between(from, change.getStartsOn());
+        weighted = weighted.add(rate.multiply(BigDecimal.valueOf(days)));
+        from = change.getStartsOn();
+      }
+      rate = change.getMonthlyRent();
+    }
+    long days = java.time.temporal.ChronoUnit.DAYS.between(from, month.atEndOfMonth().plusDays(1));
+    return weighted.add(rate.multiply(BigDecimal.valueOf(days)))
+        .divide(BigDecimal.valueOf(month.lengthOfMonth()), 2, RoundingMode.HALF_UP);
+  }
+
+  private MoneyBreakdown calculateStatement(BillingStatement statement, Listing listing) {
+    boolean closing = statement.isClosingUtilities();
+    var method = listing.getWaterBillingMethod();
+    var waterRate = closing && method == WaterBillingMethod.PER_PERSON ? BigDecimal.ZERO : listing.getWaterUnitPrice();
+    return calculate(closing ? BigDecimal.ZERO
+            : monthlyRent(statement.getTenancy(), YearMonth.from(statement.getPeriodStart())),
+        listing.getElectricityUnitPrice(), waterRate, closing ? BigDecimal.ZERO : listing.getServiceFee(),
+        method, statement.getElectricityStart(), statement.getElectricityEnd(),
+        statement.getWaterStart(), statement.getWaterEnd(), statement.getWaterPersonCount());
   }
 
   public void issue(Long statementId, Long ownerId) {
     Long tenancyId = statements.tenancyIdFor(statementId).orElseThrow(AccessService::missing);
     var tenancy = tenancies.lockById(tenancyId).orElseThrow(AccessService::missing);
-    requireActiveOwner(tenancy, ownerId);
+    access.owner(tenancy.getRoom(), ownerId);
     var statement = statements.lockById(statementId).orElseThrow(AccessService::missing);
     requireDraft(statement);
+    if (!statement.isClosingUtilities()) requireActiveOwner(tenancy, ownerId);
     var listing = listings.findByRoomId(tenancy.getRoom().getId()).orElseThrow(AccessService::missing);
-    MoneyBreakdown money = calculate(
-        tenancy.getMonthlyRentSnapshot(), listing.getElectricityUnitPrice(),
-        listing.getWaterUnitPrice(), listing.getServiceFee(), listing.getWaterBillingMethod(),
-        statement.getElectricityStart(), statement.getElectricityEnd(),
-        statement.getWaterStart(), statement.getWaterEnd(), statement.getWaterPersonCount());
+    MoneyBreakdown money = calculateStatement(statement, listing);
 
     statement.setWaterBillingMethod(money.waterBillingMethod());
     statement.setRentUnitPrice(money.rentUnitPrice());
@@ -229,7 +388,11 @@ public class BillingService {
     statement.setServiceFeeAmount(money.serviceFeeAmount());
     statement.setTotalAmount(money.totalAmount());
     statement.setIssuedAt(Instant.now());
-    statement.setDueDate(YearMonth.from(statement.getPeriodStart()).plusMonths(1).atDay(5));
+    var period = YearMonth.from(statement.getPeriodStart());
+    var defaultDue = (statement.isAdvanceBilling() ? period : period.plusMonths(1)).atDay(5);
+    if (statement.isClosingUtilities() && money.totalAmount().signum() == 0)
+      throw new BusinessException("Không có tiền điện nước cần thu ở kỳ trả phòng.");
+    statement.setDueDate(statement.getRequestedDueDate() == null ? defaultDue : statement.getRequestedDueDate());
     statement.setStatus(BillingStatementStatus.ISSUED);
   }
 
@@ -308,18 +471,17 @@ public class BillingService {
     } else {
       Listing listing = listings.findByRoomId(statement.getTenancy().getRoom().getId())
           .orElseThrow(AccessService::missing);
-      money = calculate(
-          statement.getTenancy().getMonthlyRentSnapshot(), listing.getElectricityUnitPrice(),
-          listing.getWaterUnitPrice(), listing.getServiceFee(), listing.getWaterBillingMethod(),
-          statement.getElectricityStart(), statement.getElectricityEnd(), statement.getWaterStart(),
-          statement.getWaterEnd(), statement.getWaterPersonCount());
+      money = calculateStatement(statement, listing);
     }
     String paymentStatus = paymentStatus(statement, RentalService.today());
     return new StatementView(
         statement.getId(), statement.getTenancy().getId(),
         statement.getTenancy().getRequest().getTitleSnapshot(),
         statement.getTenancy().getTenant().getFullName(), statement.getTenancy().getRoomAddressSnapshot(),
-        YearMonth.from(statement.getPeriodStart()).toString(), statement.getDueDate(), paymentStatus,
+        YearMonth.from(statement.getPeriodStart()).toString(),
+        meterPeriod(YearMonth.from(statement.getPeriodStart()), statement.isAdvanceBilling()).toString(),
+        statement.isAdvanceBilling(), statement.isClosingUtilities(), statement.getMeterPeriod() == null,
+        statement.getRequestedDueDate(), statement.getDueDate(), paymentStatus,
         statement.getElectricityStart(), statement.getElectricityEnd(),
         statement.getElectricityEnd().subtract(statement.getElectricityStart()), money.electricityUnitPrice(),
         money.electricityAmount(), statement.getWaterStart(), statement.getWaterEnd(),

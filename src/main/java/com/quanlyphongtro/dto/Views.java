@@ -10,6 +10,7 @@ public final class Views {
   public record RoomCard(
       Long id,
       Long listingId,
+      String code,
       String title,
       String description,
       String category,
@@ -22,6 +23,7 @@ public final class Views {
       int maxOccupants,
       BigDecimal monthlyRent,
       BigDecimal deposit,
+      com.quanlyphongtro.entity.DepositTerms terms,
       BigDecimal electricityUnitPrice,
       BigDecimal waterUnitPrice,
       String waterBillingMethod,
@@ -36,7 +38,8 @@ public final class Views {
       String ownerPhone,
       List<Image> images,
       List<String> amenities,
-      String moderationReason) {}
+      String moderationReason,
+      int promotion) {}
 
   public record RequestRow(
       Long id,
@@ -49,6 +52,7 @@ public final class Views {
       BigDecimal rent,
       String message,
       String reason,
+      BigDecimal deposit,
       Instant createdAt) {}
 
   public record TenancyRow(
@@ -61,8 +65,10 @@ public final class Views {
       LocalDate plannedStartDate,
       LocalDate actualStartDate,
       LocalDate endDate,
+      LocalDate contractEndDate,
       BigDecimal rent,
       String address,
+      String depositStatus,
       Long reviewId) {}
 
   public record ReviewRow(

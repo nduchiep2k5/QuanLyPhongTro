@@ -12,6 +12,9 @@ import lombok.Setter;
 @Entity
 @Table(name = "rooms")
 public class Room extends BaseEntity {
+  @OneToOne(mappedBy = "room", fetch = FetchType.LAZY)
+  private ListingPromotion promotion;
+
   @ManyToOne(fetch = FetchType.LAZY)
   @JoinColumn(nullable = false)
   private Account landlord;

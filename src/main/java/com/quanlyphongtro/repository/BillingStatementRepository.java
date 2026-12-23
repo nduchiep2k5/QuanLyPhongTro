@@ -10,6 +10,16 @@ import org.springframework.data.jpa.repository.*;
 import org.springframework.data.repository.query.Param;
 
 public interface BillingStatementRepository extends JpaRepository<BillingStatement, Long> {
+  Optional<BillingStatement> findByTenancyIdAndMeterPeriod(Long tenancyId, LocalDate meterPeriod);
+
+  Optional<BillingStatement> findByTenancyIdAndPeriodStart(Long tenancyId, LocalDate periodStart);
+
+  boolean existsByTenancyIdAndStatusAndPeriodStartGreaterThanEqual(
+      Long tenancyId, BillingStatementStatus status, LocalDate periodStart);
+
+  Optional<BillingStatement> findFirstByTenancyIdAndStatusOrderByPeriodStartDesc(
+      Long tenancyId, BillingStatementStatus status);
+
   boolean existsByTenancyIdAndPeriodStart(Long tenancyId, java.time.LocalDate periodStart);
 
   boolean existsByTenancyIdAndPeriodStartAndIdNot(

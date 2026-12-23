@@ -1,6 +1,10 @@
 # Kết quả kiểm thử bản bàn giao
 
-Ngày kiểm tra: 09/10/2026. Bản này là mã nguồn triển khai từ ZIP dự án hiện có, không phải thay đổi trực tiếp trên MacBook.
+Kết quả ngày 23/12/2026 cho nhánh đặt cọc được ghi tại [Kiểm thử V9](DAT_COC.md#kiểm-thử). Các số liệu bên dưới thuộc bản trước.
+
+## Mốc 09/10/2026
+
+Bản này là mã nguồn triển khai từ ZIP dự án hiện có, không phải thay đổi trực tiếp trên MacBook.
 
 ## Môi trường đã chạy
 

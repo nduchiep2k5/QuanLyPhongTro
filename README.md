@@ -4,7 +4,13 @@
 
 ## 1. Tình trạng bản bàn giao
 
-Đã xây dựng các luồng UC01–UC16: tài khoản, hồ sơ, tìm kiếm/chi tiết, yêu thích, yêu cầu thuê, bài đăng/kiểm duyệt, hồ sơ thuê, bảng kê tiền thuê theo tháng, đánh giá, tài khoản quản trị, danh mục và thống kê CSV. Source được biên dịch và `verify` trên JDK 21; kiểm thử nghiệp vụ và browser dùng H2 độc lập. **Chưa chạy migration hoặc integration test trên PostgreSQL 18.6 thật**. Xem `docs/KET_QUA_KIEM_THU.md` để phân biệt phần đã chạy và phần còn cần kiểm tra.
+**V10 · [Thanh toán và dịch vụ website](docs/DICH_VU.md)**
+
+- Chủ trọ đăng ký tài khoản tại **Ngân hàng**, quản trị viên đối chiếu tại **Dịch vụ & ngân hàng**. Người thuê mở VietQR trong mục cọc hoặc bảng kê. Tiền chuyển trực tiếp cho chủ trọ. Mã QR có thể dùng chuyển tiền thật, kể cả khi website đang dùng VNPAY Sandbox.
+- Mua gói, gia hạn và quảng bá trong **Dịch vụ**. VNPAY Sandbox xử lý phí website. Số liệu quản trị là số liệu thử nghiệm.
+- Sao lưu trước khi áp dụng Flyway đến V11. Xem [hướng dẫn cấu hình và kiểm thử](docs/DICH_VU.md) trước khi dùng tài khoản ngân hàng.
+
+Đã xây dựng các luồng UC01–UC16: tài khoản, hồ sơ, tìm kiếm/chi tiết, yêu thích, yêu cầu thuê, bài đăng/kiểm duyệt, hồ sơ thuê, bảng kê tiền thuê theo tháng, đánh giá, tài khoản quản trị, danh mục và thống kê CSV. Nhánh `feature/rental-deposit` bổ sung đặt cọc, quyết toán và xuất hợp đồng PDF. Bản này đã chạy Maven verify trên JDK 21 và kiểm thử tích hợp PostgreSQL 18.6 trong môi trường riêng. Xem [hướng dẫn và kết quả kiểm thử tiền cọc](docs/DAT_COC.md).
 
 H2 chỉ có scope test, không phải database vận hành và không được đóng gói trong JAR. Không tuyên bố bộ test H2 thay thế các partial unique index hoặc hành vi khóa của PostgreSQL.
 
@@ -83,22 +89,32 @@ Tạo API key trên tài khoản Geoapify rồi đặt các biến sau trong Env
 
 Giữ key trong cấu hình local/secret manager, không điền vào `.env.example`, Git hoặc ZIP. Không có key thì tìm kiếm phòng hiện tại vẫn hoạt động; tính năng gợi ý địa điểm báo chưa được cấu hình. Máy chủ cần kết nối Internet tới endpoint đã chọn. Bán kính hỗ trợ từ 1 đến 200 km. Phòng không có đủ cả vĩ độ và kinh độ bị loại khỏi kết quả khi bật bán kính.
 
-Chủ trọ có thể nhập vĩ độ và kinh độ lấy từ bản đồ trong form phòng. Hai giá trị phải được nhập cùng nhau; tọa độ phải nằm trong khoảng hợp lệ. Dữ liệu seed dùng tọa độ cụm mô phỏng, còn phòng thật cần được chủ trọ cập nhật bằng tọa độ đúng.
+Trong biểu mẫu phòng, bấm **Chọn vị trí trên bản đồ** để ghim vị trí và điền vĩ độ, kinh độ. Bản đồ dùng Leaflet và OpenStreetMap. Bạn cũng có thể nhập tay cả hai tọa độ. Dữ liệu seed dùng tọa độ mô phỏng.
+
+Mã phòng mới do máy chủ tự cấp khi lưu. Migration `V14__room_code_sequence.sql` tạo bộ đếm cấp mã và giữ nguyên mã của phòng đã có. Profile demo tự chạy Flyway khi khởi động.
 
 ## 5. Các quy trình sử dụng
 
 - **Khách/người thuê:** tìm phòng → xem chi phí, ảnh, tiện ích → đăng ký TENANT → lưu yêu thích/gửi yêu cầu → xem phản hồi. Khi chủ xác nhận nhận phòng, có thể đánh giá tại Hồ sơ thuê.
 - **Nhắn tin trực tiếp:** người thuê đăng nhập mở một phòng đang công khai rồi chọn “Nhắn tin cho chủ trọ”. Khách được đưa tới đăng nhập. Hộp thư nằm ở mục “Tin nhắn” trong menu người thuê và chủ trọ; mỗi người thuê chỉ có một cuộc trò chuyện với chủ của mỗi phòng. Hai bên tiếp tục đọc và trả lời lịch sử khi phòng bị ẩn/ngừng hiển thị. Bài bị chặn hoặc lưu trữ chỉ cho xem lịch sử. Tin nhắn văn bản tối đa 2.000 ký tự; trang trò chuyện tự cập nhật khoảng 8 giây/lần khi tab đang mở. Bản này chưa hỗ trợ tệp đính kèm hoặc email.
-- **Chủ trọ:** thêm phòng → thêm ảnh JPEG/PNG → gửi duyệt → quản trị duyệt → chủ chọn hiện bài → xử lý yêu cầu → xác nhận nhận phòng → kết thúc thuê. Sau kết thúc, bài được ẩn để cập nhật trước khi mở lại.
+- **Chủ trọ:** thêm phòng → thêm ảnh JPEG/PNG → gửi duyệt → quản trị duyệt → chủ chọn hiện bài → xử lý yêu cầu → thu cọc và ký hợp đồng nếu có cọc, hoặc xác nhận nhận phòng → kết thúc thuê. Sau kết thúc, bài được ẩn để cập nhật trước khi mở lại.
 - **Quản trị:** quản lý tài khoản, duyệt/từ chối/chặn bài có lý do, quản lý danh mục, ẩn/khôi phục đánh giá, thống kê theo khoảng ngày và xuất CSV.
-- **Hủy thuê:** TENANT hủy khi yêu cầu còn PENDING. Sau ACCEPTED, chủ hủy giữ phòng trong Hồ sơ thuê nếu người thuê chưa nhận phòng. ACTIVE dùng quy trình kết thúc thuê, không hủy giữ.
+- **Hủy thuê:** Người thuê có thể hủy khi chờ duyệt hoặc còn chờ trả cọc trong hạn. Sau ACCEPTED, chủ hủy giữ phòng trong Hồ sơ thuê nếu người thuê chưa nhận phòng. ACTIVE dùng quy trình kết thúc thuê, không hủy giữ.
 - **Sửa/xóa:** sửa nội dung bài đã duyệt cần duyệt lại và hủy yêu cầu đang chờ với lý do. Xóa phòng trên phạm vi bản này là lưu trữ, không xóa lịch sử thuê.
+
+### Tiền cọc phòng
+
+Chủ trọ đặt số tiền, thời hạn và điều khoản tại biểu mẫu phòng. Nhập 0 ₫ để tiếp tục luồng thuê cũ. Với tin có cọc dương, yêu cầu thuê mới đồng thời là yêu cầu cọc. Mở **Tiền cọc** trên thanh điều hướng để duyệt, theo dõi hạn, thanh toán hoặc quyết toán. Người thuê có thể trả trực tiếp hoặc quét VietQR của chủ trọ đã xác minh. Khi cả hai ký, phòng chuyển sang đang thuê.
+
+Trước khi chạy bản mới, kiểm tra và áp dụng Flyway đến V11 trên database phù hợp. Đọc [quy trình, cấu hình, xử lý tiền đến muộn và danh sách tệp](docs/DAT_COC.md). Hệ thống chỉ ghi sổ khoản hoàn sau khi chủ trọ xác nhận đã hoàn thủ công.
 
 ### Bảng kê tiền thuê theo tháng
 
 Chủ trọ mở **Bảng kê tiền thuê** để tạo bản nháp cho hồ sơ ACTIVE, nhập kỳ tháng cùng chỉ số điện/nước đầu và cuối kỳ, rồi kiểm tra phép tính trước khi phát hành. Chỉ số cuối không được thấp hơn đầu; mỗi hồ sơ thuê chỉ có một bảng kê cho mỗi tháng. Nước dùng đơn giá theo m³ hoặc theo người tùy phương thức của bài đăng; với cách tính theo người, chỉ số nước vẫn được lưu để đối chiếu. Tiền phòng dùng giá đã chốt trong hồ sơ thuê.
 
-Lúc phát hành, ứng dụng chụp đơn giá, tiền phòng, điện, nước, phí dịch vụ và tổng tiền vào bảng kê. Bảng kê đã phát hành không thể sửa. Hạn thanh toán mặc định là ngày 5 tháng kế tiếp kỳ thu; trạng thái chưa thanh toán/quá hạn được suy ra từ hạn này, trạng thái đã thanh toán từ xác nhận thu. Chủ có thể ghi nhận tiền mặt khi đã thu đủ, kèm thời gian, số tiền và tài khoản xác nhận; xác nhận lần hai bị từ chối. Đây là chứng từ nội bộ, **không phải hóa đơn VAT**.
+Lúc phát hành, ứng dụng chụp đơn giá, tiền phòng, điện, nước, phí dịch vụ và tổng tiền vào bảng kê. Bảng kê đã phát hành không thể sửa. Chủ trọ có thể chọn hạn thanh toán trên bản nháp. Khi để trống, hạn là ngày 5 tháng sau nếu thu cùng kỳ, hoặc ngày 5 của kỳ bảng kê nếu thu đầu tháng. Trạng thái quá hạn bắt đầu từ ngày sau hạn nếu bảng kê chưa thanh toán. Chủ có thể ghi nhận tiền mặt khi đã thu đủ, kèm thời gian, số tiền và tài khoản xác nhận; xác nhận lần hai bị từ chối. Đây là chứng từ nội bộ, **không phải hóa đơn VAT**.
+
+Chọn **Thu tiền phòng đầu tháng** để thu phòng, phí dịch vụ và nước theo người của tháng hiện tại cùng điện và nước theo đồng hồ của tháng trước. Điện đầu kỳ tự điền từ chỉ số cuối kỳ liền trước của cùng hồ sơ thuê và có thể sửa. Nếu chuyển cách thu sau khi điện nước đã có trong bảng kê phát hành, hệ thống bỏ khoản theo đồng hồ đã tính. Khi kết thúc thuê, mục **Điện nước khi trả phòng** hỗ trợ lập bảng kê cuối cho hồ sơ thu đầu tháng.
 
 Chủ trọ lọc danh sách theo phòng, kỳ tháng và trạng thái đã thanh toán/chưa thanh toán/quá hạn. Hệ thống tạo thông báo trong tài khoản người thuê trước hạn theo số ngày cấu hình, đúng ngày đến hạn và sau hạn. Mỗi hóa đơn chỉ có một thông báo cho từng mốc; hóa đơn đã thanh toán không được nhắc tiếp. Lịch chạy mặc định lúc 09:00 mỗi ngày theo múi giờ `Asia/Ho_Chi_Minh`. Đặt `PAYMENT_REMINDER_BEFORE_DAYS` (mặc định `3`, từ `1` đến `365`) để chọn số ngày nhắc trước hạn; có thể đổi lịch bằng `PAYMENT_REMINDERS_CRON`.
 
@@ -110,9 +126,9 @@ Migration `V6__payment_reminders.sql` tạo thông báo thanh toán, khóa duy n
 
 #### Thanh toán VNPAY Sandbox
 
-Tích hợp theo tài liệu PAY hiện hành của VNPAY (API `2.1.0`) và chỉ dùng cổng Sandbox. Khi bật `VNPAY_ENABLED=true`, cấu hình `VNPAY_TMN_CODE` và `VNPAY_HASH_SECRET` bằng thông tin merchant Sandbox; giữ secret trong môi trường chạy hoặc secret manager, không đưa vào Git. Ứng dụng tạo mã tham chiếu duy nhất, lấy số tiền từ bảng kê đã phát hành trong database, lưu lần thử trước khi chuyển người thuê sang cổng Sandbox và ký tham số bằng HMAC-SHA512. Không thu thập hoặc lưu số thẻ/OTP.
+Tích hợp theo tài liệu PAY hiện hành của VNPAY (API `2.1.0`) và chỉ dùng cổng Sandbox. Khi bật `VNPAY_ENABLED=true`, cấu hình `VNPAY_TMN_CODE` và `VNPAY_HASH_SECRET` bằng thông tin merchant Sandbox; giữ secret trong môi trường chạy hoặc secret manager, không đưa vào Git. Ứng dụng tạo mã tham chiếu duy nhất, lấy số tiền từ đơn phí dịch vụ trong database, lưu lần thử trước khi chuyển người thuê sang cổng Sandbox và ký tham số bằng HMAC-SHA512. Không thu thập hoặc lưu số thẻ/OTP.
 
-Đặt `APP_BASE_URL` thành URL HTTPS công khai của ứng dụng. Đăng ký URL IPN `${APP_BASE_URL}/vnpay/ipn` trong cấu hình merchant VNPAY Sandbox; URL return là `${APP_BASE_URL}/tenant/billing/vnpay-return`. VNPAY yêu cầu IPN dùng HTTPS và GET. Chỉ đúng GET `/vnpay/ipn` được cho phép truy cập không đăng nhập; CSRF vẫn bật cho các POST của ứng dụng. Return URL chỉ đọc và hiển thị trạng thái đã lưu, chỉ IPN hợp lệ mới xác nhận thanh toán hóa đơn.
+Đặt `APP_BASE_URL` thành URL HTTPS công khai của ứng dụng. Đăng ký URL IPN `${APP_BASE_URL}/vnpay/ipn` trong cấu hình merchant VNPAY Sandbox; URL return cho phí dịch vụ là `${APP_BASE_URL}/landlord/services`. VNPAY yêu cầu IPN dùng HTTPS và GET. GET `/vnpay/ipn` xác thực chữ ký VNPAY. POST `/sepay/webhook/{bankId}` xác thực HMAC SePay và được miễn CSRF riêng. Return URL chỉ đọc trạng thái đã lưu.
 
 Muốn thử end-to-end cần tài khoản merchant Sandbox và một IPN URL HTTPS có thể truy cập từ máy chủ VNPAY. Profile test dùng mã merchant/secret giả lập trong `application-test.properties` và không gọi cổng VNPAY thật. Migration `V7__vnpay_payment_attempts.sql` tạo bảng lần thử giao dịch và phân biệt phương thức CASH/VNPAY trên hóa đơn đã trả.
 
@@ -122,9 +138,16 @@ Tài liệu: [Kết nối Cổng thanh toán VNPAY — PAY](https://sandbox.vnpa
 
 Với hồ sơ thuê được chấp nhận đang giữ phòng hoặc đang thuê, chủ trọ có thể tạo bản nháp từ mã/địa chỉ phòng, thông tin hai bên, ngày dự kiến, tiền thuê và tiền cọc đã chốt trong hồ sơ. Chủ trọ có thể lưu nội dung đã chỉnh thành phiên bản mới; các phiên bản cũ và xác nhận ký cũ được giữ bất biến. Cả hai bên xem cùng nội dung và hash SHA-256 của phiên bản hiện tại.
 
-Mỗi bên xác nhận riêng bằng tài khoản của mình, nhập lại mật khẩu hiện tại và chọn ô xác nhận đã đọc. Hệ thống lưu tài khoản, vai trò, thời điểm ký/xác thực, phiên bản và hash. Chỉ sau khi cả hai ký mới tải được bản cuối cùng dạng TXT kèm dấu vết xác nhận. Nội dung xác nhận trong ứng dụng **không phải chữ ký số được chứng thực**; chưa tích hợp nhà cung cấp chữ ký số.
+Mỗi bên xác nhận riêng bằng tài khoản của mình, nhập lại mật khẩu hiện tại và chọn ô xác nhận đã đọc. Hệ thống lưu tài khoản, vai trò, thời điểm ký/xác thực, phiên bản và hash. Chỉ sau khi cả hai ký mới tải được bản cuối cùng dạng PDF kèm dấu vết xác nhận. Nội dung xác nhận trong ứng dụng **không phải chữ ký số được chứng thực**; chưa tích hợp nhà cung cấp chữ ký số.
 
-Migration `V2__online_contracts.sql` tạo các bảng phiên bản và sự kiện ký append-only; `V3__contract_signer_identity_snapshots.sql` bổ sung snapshot tên/email người ký và chuẩn hóa kiểu cột hash. V2 được giữ nguyên checksum sau khi đã áp dụng; không chạy `flyway repair`. Các migration không tự tạo hợp đồng cho hồ sơ thuê cũ. Profile demo bật Flyway nên áp dụng migration khi khởi động. Với database hiện có ở profile mặc định, Flyway đang tắt: cần sao lưu, kiểm tra đúng schema rồi mới bật `MIGRATIONS_ENABLED=true` để áp dụng migration. Chủ trọ có thể bắt đầu hợp đồng cho hồ sơ cũ vẫn đang ở trạng thái được chấp nhận và đang giữ/đang thuê; hồ sơ đã kết thúc hoặc hủy vẫn giữ nguyên và không thể tạo hợp đồng mới. Các thao tác nhận phòng, hủy giữ và kết thúc thuê hiện hữu không phụ thuộc vào hợp đồng.
+Migration `V2__online_contracts.sql` tạo các bảng phiên bản và sự kiện ký append-only; `V3__contract_signer_identity_snapshots.sql` bổ sung snapshot tên/email người ký và chuẩn hóa kiểu cột hash. V2 được giữ nguyên checksum sau khi đã áp dụng; không chạy `flyway repair`. Các migration không tự tạo hợp đồng cho hồ sơ thuê cũ. Profile demo bật Flyway nên áp dụng migration khi khởi động. Với database hiện có ở profile mặc định, Flyway đang tắt: cần sao lưu, kiểm tra đúng schema rồi mới bật `MIGRATIONS_ENABLED=true` để áp dụng migration. Chủ trọ có thể bắt đầu hợp đồng cho hồ sơ cũ vẫn đang ở trạng thái được chấp nhận và đang giữ/đang thuê; hồ sơ đã kết thúc hoặc hủy vẫn giữ nguyên và không thể tạo hợp đồng mới. Hồ sơ không có giao dịch cọc giữ nguyên quy trình nhận phòng cũ.
+
+### Hoàn cọc qua VietQR và gia hạn hợp đồng
+
+- Người thuê vào **Chuyển khoản** để gửi tài khoản nhận hoàn cọc. Sau khi quản trị viên duyệt, chủ trọ có thể phát hành phiếu hoàn cọc trong **Tiền cọc** và chuyển tiền bằng ứng dụng ngân hàng. Phiếu giữ nguyên thông tin nhận tiền và giữ số dư tương ứng đến khi giải quyết. Người thuê xác nhận đã nhận hoặc báo chưa nhận để chủ trọ đối soát. Hoàn trực tiếp vẫn dùng thao tác ghi sổ cũ.
+- Bản nháp mới dùng mẫu hợp đồng thuê phòng trọ và thông tin hồ sơ. Chủ trọ đặt ngày hết hạn khi lập bản nháp hoặc khi tạo phiên bản cho hợp đồng cũ chưa có ngày hết hạn. Ngày hết hạn được chốt khi hai bên xác nhận.
+- Người thuê gửi đề nghị trong **Hồ sơ thuê → Hợp đồng**. Chủ trọ có thể duyệt kèm mức giá và cọc mới hoặc từ chối. Sau khi cả hai xác nhận phụ lục, giá mới áp dụng từ ngày bắt đầu kỳ gia hạn. Nếu đổi giá giữa tháng, bảng kê tính theo số ngày của từng mức giá. Chênh lệch cọc của hồ sơ đã có giao dịch cọc được xử lý trong **Tiền cọc** sau khi ký. Nhắc hạn qua email ở các mốc 30, 15 và 7 ngày khi bật SMTP.
+- Migration V12 tạo cấu trúc gia hạn và hoàn cọc. Migration V13 bổ sung chênh lệch cọc khi gia hạn và bảng kê điện nước cuối kỳ.
 
 ## 6. Khôi phục mật khẩu
 
@@ -156,7 +179,7 @@ Tạo một database test **riêng và mới**, ví dụ `quanlyphongtro_test`, 
 
 Lệnh này chạy migration và các test kế thừa luồng nghiệp vụ cộng kiểm tra chỉ mục/ràng buộc native. Không có drop/truncate trong bộ native, nhưng có tạo tài khoản/phòng và ghi dữ liệu fixture; cần quyền tạo bảng/index. Test H2 mặc định có `create-drop` chỉ trên DB in-memory.
 
-Nếu test PostgreSQL thất bại, giữ log `target/surefire-reports`, không tự bật baseline hoặc sửa checksum để bỏ qua lỗi. Những kiểm tra này chưa được chạy trong môi trường bàn giao; kết quả trên máy bạn mới xác nhận tính tương thích PostgreSQL 18.6.
+Nếu test PostgreSQL thất bại, giữ log `target/surefire-reports`, không tự bật baseline hoặc sửa checksum để bỏ qua lỗi. Dùng database trống mới cho từng lần chạy để tránh trùng dữ liệu mẫu.
 
 ## 10. Cấu hình an toàn và giới hạn
 
@@ -164,7 +187,7 @@ Nếu test PostgreSQL thất bại, giữ log `target/surefire-reports`, không 
 - Profile demo/test được tách biệt. H2 và các biến preview của môi trường kiểm thử không được đóng gói làm cấu hình vận hành.
 - Ảnh tối đa 10/phòng, 5 MB/ảnh, 20 triệu pixel; chấp nhận JPEG/PNG, chuyển thành PNG; ảnh bài ẩn/chặn chỉ chủ sở hữu và ADMIN xem được.
 - Password BCrypt, login session, CSRF, kiểm tra ownership, kiểm tra account bị khóa mỗi request; không dùng JWT vì đây là website server-render.
-- Không thu CCCD/ngân hàng, không tích hợp chữ ký số được chứng thực, không tạo hóa đơn/thu tiền. Hợp đồng lưu xác nhận trong ứng dụng, không phải xác nhận pháp lý từ nhà cung cấp chữ ký số. Thống kê là hoạt động hệ thống, không phải doanh thu thực thu.
+- Có lưu ngân hàng, số tài khoản và tên thụ hưởng để tạo VietQR. Không thu mật khẩu ngân hàng, OTP hay CCCD. Hợp đồng lưu xác nhận trong ứng dụng, không phải xác nhận pháp lý từ nhà cung cấp chữ ký số. Thống kê là hoạt động hệ thống, không phải doanh thu thực thu.
 - Quy trình thuê một phòng vật lý có một người đại diện, không quản lý nhiều hợp đồng đang hoạt động hoặc nhiều đợt đặt trước cùng lúc.
 - Email đăng nhập và role chưa cho tự đổi. Avatar là trường mở rộng chưa có màn upload. Bản đồ là liên kết mở bằng tọa độ tùy chọn.
 - Kiểm thử browser hiện đã kiểm tra các luồng chính, không phải pentest hoặc kiểm thử tải. Quản lý danh sách dùng cách truy vấn đơn giản phù hợp quy mô đồ án; tối ưu khi dữ liệu lớn là bước sau.

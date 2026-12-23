@@ -19,10 +19,19 @@
 
   <article class="panel" th:if="${ownerRoute and statement.status == 'DRAFT'}">
     <h2>Kiểm tra chỉ số trước khi phát hành</h2>
-    <form th:action="@{/landlord/billing/{id}/draft(id=${statement.id})}" th:object="${billingForm}" method="post">
-      <label>Kỳ tháng<input type="month" th:field="*{period}" required></label>
+    <form th:action="@{/landlord/billing/{id}/draft(id=${statement.id})}" th:object="${billingForm}" method="post"
+          th:data-reading-url="${statement.closingUtilities} ? null : @{/landlord/billing/reading-suggestion(tenancyId=${statement.tenancyId})}">
+      <input th:if="${statement.closingUtilities}" type="hidden" th:field="*{period}">
+      <label th:unless="${statement.closingUtilities}">Kỳ tháng<input type="month" th:field="*{period}" required></label>
       <div class="grid">
-        <label>Điện đầu kỳ (kWh)<input type="number" th:field="*{electricityStart}" min="0" step="0.001" required></label>
+        <label th:unless="${statement.closingUtilities}">Kỳ thu
+          <select th:field="*{advanceBilling}">
+            <option value="false">Thu cùng kỳ</option>
+            <option value="true">Thu tiền phòng đầu tháng</option>
+          </select>
+        </label>
+        <label>Hạn thanh toán tùy chọn<input type="date" th:field="*{requestedDueDate}"></label>
+        <label>Điện đầu kỳ (kWh)<input type="number" th:field="*{electricityStart}" min="0" step="0.001"></label>
         <label>Điện cuối kỳ (kWh)<input type="number" th:field="*{electricityEnd}" min="0" step="0.001" required></label>
         <label>Nước đầu kỳ (m³)<input type="number" th:field="*{waterStart}" min="0" step="0.001" required></label>
         <label>Nước cuối kỳ (m³)<input type="number" th:field="*{waterEnd}" min="0" step="0.001" required></label>
@@ -31,6 +40,7 @@
         </label>
         <input th:if="${statement.waterBillingMethod != 'PER_PERSON'}" type="hidden" th:field="*{waterPersonCount}">
       </div>
+      <p class="muted" data-reading-status aria-live="polite"></p>
       <p class="muted" th:if="${statement.waterBillingMethod == 'PER_PERSON'}">Tiền nước tính theo số người; chỉ số nước được lưu để đối chiếu.</p>
       <button class="secondary">Cập nhật bản nháp</button>
     </form>
@@ -38,17 +48,25 @@
 
   <article class="panel">
     <h2>Chi tiết khoản tiền</h2>
+    <p th:if="${statement.closingUtilities}"
+       th:text="${'Điện nước chốt lúc trả phòng · Kỳ chỉ số ' + statement.meterPeriod}"></p>
+    <p th:if="${statement.advanceBilling and !statement.closingUtilities and !statement.utilitiesAlreadyBilled}"
+       th:text="${'Tiền phòng, phí dịch vụ và nước theo người thuộc kỳ ' + statement.period
+         + '. Điện và nước theo đồng hồ thuộc kỳ ' + statement.meterPeriod + '.'}"></p>
+    <p th:if="${statement.utilitiesAlreadyBilled}"
+       th:text="${'Điện và nước theo đồng hồ kỳ ' + statement.meterPeriod
+         + ' đã tính ở bảng kê trước. Kỳ này chỉ thu các khoản theo tháng.'}"></p>
     <div class="table-wrap"><table>
       <thead><tr><th>Khoản</th><th>Cách tính</th><th>Đơn giá</th><th>Thành tiền</th></tr></thead>
       <tbody>
-        <tr><td>Tiền phòng</td><td>1 tháng theo giá đã chốt khi thuê</td><td th:text="${statement.rentUnitPrice + ' ₫/tháng'}"></td><td th:text="${statement.rentAmount + ' ₫'}"></td></tr>
+        <tr th:unless="${statement.closingUtilities}"><td>Tiền phòng</td><td>Theo giá có hiệu lực trong kỳ</td><td th:text="${statement.rentUnitPrice + ' ₫/tháng'}"></td><td th:text="${statement.rentAmount + ' ₫'}"></td></tr>
         <tr><td>Điện</td><td th:text="${statement.electricityUsage + ' kWh'}"></td><td th:text="${statement.electricityUnitPrice + ' ₫/kWh'}"></td><td th:text="${statement.electricityAmount + ' ₫'}"></td></tr>
-        <tr><td>Nước</td>
+        <tr th:if="${!statement.closingUtilities or statement.waterBillingMethod == 'PER_M3'}"><td>Nước</td>
           <td th:text="${statement.waterBillingMethod == 'PER_PERSON' ? statement.waterPersonCount + ' người' : statement.waterUsage + ' m³'}"></td>
           <td th:text="${statement.waterUnitPrice + (statement.waterBillingMethod == 'PER_PERSON' ? ' ₫/người' : ' ₫/m³')}"></td>
           <td th:text="${statement.waterAmount + ' ₫'}"></td>
         </tr>
-        <tr><td>Phí dịch vụ</td><td>Phí tháng</td><td th:text="${statement.serviceFeeUnitPrice + ' ₫/tháng'}"></td><td th:text="${statement.serviceFeeAmount + ' ₫'}"></td></tr>
+        <tr th:unless="${statement.closingUtilities}"><td>Phí dịch vụ</td><td>Phí tháng</td><td th:text="${statement.serviceFeeUnitPrice + ' ₫/tháng'}"></td><td th:text="${statement.serviceFeeAmount + ' ₫'}"></td></tr>
       </tbody>
       <tfoot><tr><th colspan="3">Tổng cộng</th><th th:text="${statement.totalAmount + ' ₫'}"></th></tr></tfoot>
     </table></div>
@@ -64,6 +82,13 @@
     </form>
   </article>
 
+  <article class="panel" th:if="${!ownerRoute and statement.status != 'DRAFT' and statement.paidAt == null}">
+    <h2>Chuyển khoản cho chủ trọ</h2>
+    <form th:action="@{/tenant/transfers/bill/{id}(id=${statement.id})}" method="post">
+      <button>Mở VietQR thanh toán bảng kê</button>
+    </form>
+    <a th:href="@{/tenant/transfers}">Lịch sử chuyển khoản</a>
+  </article>
   <article class="panel" th:if="${ownerRoute and statement.status != 'DRAFT' and statement.paidAt == null}">
     <h2>Xác nhận thu tiền mặt</h2>
     <p>Chỉ xác nhận sau khi đã nhận đủ tổng tiền của bảng kê.</p>
@@ -73,12 +98,18 @@
       <button>Ghi nhận đã thu</button>
     </form>
   </article>
-  <article class="panel" th:if="${not ownerRoute and statement.status != 'PAID' and vnpayEnabled}">
+  <article class="panel" th:if="${not ownerRoute and statement.status != 'PAID' and vnpayEnabled and pendingPayment == null}">
     <h2>Thanh toán trực tuyến</h2>
     <p>Thanh toán số tiền đã chốt trong bảng kê qua VNPAY Sandbox. Kết quả chỉ được xác nhận sau IPN từ VNPAY.</p>
     <form th:action="@{/tenant/billing/{id}/vnpay(id=${statement.id})}" method="post">
       <button>Thanh toán qua VNPAY Sandbox</button>
     </form>
+  </article>
+  <article class="panel" th:if="${not ownerRoute and statement.status != 'PAID' and vnpayEnabled and pendingPayment != null}">
+    <h2>Thanh toán VNPAY đang chờ</h2>
+    <p th:text="${'Lần thanh toán này còn hiệu lực đến ' + pendingPayment.expiresAtDisplay + '. Nếu bạn đã đóng trang VNPAY, hãy quay lại bảng kê sau thời điểm này để thử lại.'}"></p>
+    <p>Nếu đã hoàn tất thanh toán, hãy chờ VNPAY gửi xác nhận. Bảng kê chỉ được cập nhật sau khi hệ thống nhận IPN.</p>
+    <p><a th:href="@{/tenant/billing/{id}(id=${statement.id})}">Tải lại bảng kê</a></p>
   </article>
   <article class="panel" th:if="${statement.paidAt != null}">
     <h2>Đã xác nhận thu tiền</h2>
@@ -89,11 +120,15 @@
   </article>
   <article class="panel" th:if="${not paymentAttempts.isEmpty()}">
     <h2>Lịch sử giao dịch VNPAY</h2>
+    <p th:if="${statement.utilitiesAlreadyBilled}"
+       th:text="${'Điện và nước theo đồng hồ kỳ ' + statement.meterPeriod
+         + ' đã tính ở bảng kê trước. Kỳ này chỉ thu các khoản theo tháng.'}"></p>
     <div class="table-wrap"><table>
-      <thead><tr><th>Mã tham chiếu</th><th>Trạng thái</th><th>Mã giao dịch VNPAY</th><th>Mã phản hồi</th></tr></thead>
+      <thead><tr><th>Mã tham chiếu</th><th>Trạng thái</th><th>Hạn thanh toán</th><th>Mã giao dịch VNPAY</th><th>Mã phản hồi</th></tr></thead>
       <tbody><tr th:each="payment : ${paymentAttempts}">
         <td th:text="${payment.reference}"></td>
         <td th:text="${@labels.get(payment.status.name())}"></td>
+        <td th:text="${payment.expiresAtDisplay}"></td>
         <td th:text="${payment.transactionNo ?: '—'}"></td>
         <td th:text="${payment.responseCode ?: '—'}"></td>
       </tr></tbody>

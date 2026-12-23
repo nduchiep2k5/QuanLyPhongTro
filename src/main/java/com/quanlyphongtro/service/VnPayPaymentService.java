@@ -34,6 +34,8 @@ public class VnPayPaymentService {
   private static final String SANDBOX_URL = "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html";
   private static final ZoneId ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
   private static final DateTimeFormatter VNPAY_DATE = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
+  private static final DateTimeFormatter DISPLAY_DATE =
+      DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss").withZone(ZONE);
   private static final BigDecimal VNPAY_UNIT = new BigDecimal("100");
 
   private final BillingStatementRepository statements;
@@ -41,6 +43,23 @@ public class VnPayPaymentService {
   private final AccessService access;
   private final VnPayProperties properties;
   private final Clock clock;
+  private final DepositService deposits;
+  private final PlatformPaymentService platform;
+
+  @Value("${app.vnpay.legacy-rent:false}")
+  private boolean legacyRent;
+
+  public boolean rentEnabled() {
+    return legacyRent && enabled();
+  }
+
+  @Transactional
+  public String startService(Long owner, String product, Long roomId, String coupon, String ip) {
+    requireEnabled();
+    var order = platform.begin(owner, product, roomId, coupon);
+    return checkout(order.getReference(), toVnPayAmount(order.getAmount()), "Dich vu " + product,
+        "/landlord/services", ip, order.getCreatedAt(), order.getExpiresAt());
+  }
 
   @Value("${app.base-url:http://localhost:8080}")
   private String baseUrl;
@@ -53,7 +72,9 @@ public class VnPayPaymentService {
       String responseCode,
       String transactionStatus,
       Instant createdAt,
-      Instant completedAt) {}
+      Instant completedAt,
+      String expiresAtDisplay,
+      boolean active) {}
 
   public record ReturnView(Long statementId, boolean verified, String status, String message) {}
 
@@ -69,7 +90,7 @@ public class VnPayPaymentService {
 
   @Transactional
   public String startPayment(Long statementId, Long tenantId, String remoteAddress) {
-    requireEnabled();
+    if (!rentEnabled()) throw new BusinessException("Vui lòng dùng VietQR hoặc trả trực tiếp.");
     access.role(tenantId, Role.TENANT);
     BillingStatement statement = statements.lockById(statementId).orElseThrow(AccessService::missing);
     requireTenant(statement, tenantId);
@@ -84,7 +105,11 @@ public class VnPayPaymentService {
     var pending = attempts.findTopByStatementIdAndStatusOrderByCreatedAtDesc(
         statementId, VnPayAttemptStatus.PENDING);
     if (pending.isPresent() && pending.get().getExpiresAt().isAfter(now))
-      throw new BusinessException("Đang có giao dịch VNPAY chờ xác nhận cho bảng kê này.");
+      throw new BusinessException(
+          "Bảng kê đang có lần thanh toán VNPAY còn hiệu lực đến "
+              + displayTime(pending.get().getExpiresAt())
+              + ". Nếu đã đóng trang VNPAY, hãy tải lại bảng kê sau thời điểm này để thanh toán lại. "
+              + "Nếu đã xác nhận thanh toán ở ngân hàng, vui lòng chờ IPN và không thanh toán thêm.");
     pending.ifPresent(attempt -> {
       attempt.setStatus(VnPayAttemptStatus.EXPIRED);
       attempt.setCompletedAt(now);
@@ -100,6 +125,21 @@ public class VnPayPaymentService {
     attempt.setExpiresAt(now.plusSeconds(15 * 60));
     attempts.saveAndFlush(attempt);
 
+    return checkout(reference, vnpAmount, orderInfo(statement), "/tenant/billing/vnpay-return",
+        remoteAddress, now, attempt.getExpiresAt());
+  }
+
+  @Transactional
+  public String startDeposit(Long id, Long tenantId, String remoteAddress) {
+    if (!rentEnabled()) throw new BusinessException("Vui lòng dùng VietQR hoặc trả trực tiếp.");
+    var attempt = deposits.checkout(id, tenantId);
+    return checkout(attempt.getReference(), toVnPayAmount(attempt.getAmount()),
+        "Dat coc phong " + id, "/tenant/deposits", remoteAddress,
+        attempt.getCreatedAt(), attempt.getExpiresAt());
+  }
+
+  private String checkout(String reference, long vnpAmount, String order, String returnPath,
+      String remoteAddress, Instant now, Instant expiry) {
     Map<String, String> parameters = new LinkedHashMap<>();
     parameters.put("vnp_Version", "2.1.0");
     parameters.put("vnp_Command", "pay");
@@ -107,13 +147,13 @@ public class VnPayPaymentService {
     parameters.put("vnp_Amount", Long.toString(vnpAmount));
     parameters.put("vnp_CurrCode", "VND");
     parameters.put("vnp_TxnRef", reference);
-    parameters.put("vnp_OrderInfo", orderInfo(statement));
+    parameters.put("vnp_OrderInfo", order);
     parameters.put("vnp_OrderType", "other");
     parameters.put("vnp_Locale", "vn");
-    parameters.put("vnp_ReturnUrl", absoluteUrl("/tenant/billing/vnpay-return"));
+    parameters.put("vnp_ReturnUrl", absoluteUrl(returnPath));
     parameters.put("vnp_IpAddr", normalizeIp(remoteAddress));
     parameters.put("vnp_CreateDate", VNPAY_DATE.format(LocalDateTime.ofInstant(now, ZONE)));
-    parameters.put("vnp_ExpireDate", VNPAY_DATE.format(LocalDateTime.ofInstant(now.plusSeconds(15 * 60), ZONE)));
+    parameters.put("vnp_ExpireDate", VNPAY_DATE.format(LocalDateTime.ofInstant(expiry, ZONE)));
     String signedData = VnPaySignature.canonical(parameters);
     String signature = VnPaySignature.sign(parameters, properties.getHashSecret());
     return SANDBOX_URL + "?" + signedData + "&vnp_SecureHash=" + signature;
@@ -129,6 +169,16 @@ public class VnPayPaymentService {
 
     String reference = data.get("vnp_TxnRef");
     if (reference == null || reference.isBlank()) return new IpnResponse("01", "Order not found");
+    if (reference.startsWith("DV")) return platform.ipn(reference, data);
+    if (reference.startsWith("DC")) {
+      Instant paidAt;
+      try {
+        paidAt = paymentTime(data.get("vnp_PayDate"), clock.instant());
+      } catch (DateTimeParseException ex) {
+        return new IpnResponse("99", "Invalid payment date");
+      }
+      return deposits.ipn(reference, data, paidAt);
+    }
     VnPayPaymentAttempt found = attempts.findByReference(reference).orElse(null);
     if (found == null) return new IpnResponse("01", "Order not found");
 
@@ -222,12 +272,19 @@ public class VnPayPaymentService {
     access.role(actorId, role);
     if (role == Role.LANDLORD) access.owner(statement.getTenancy().getRoom(), actorId);
     else requireTenant(statement, actorId);
+    Instant now = clock.instant();
     return attempts.findByStatementIdOrderByCreatedAtDesc(statementId).stream()
         .map(attempt -> new PaymentAttemptView(
             attempt.getReference(), attempt.getAmount(), attempt.getStatus(),
             attempt.getVnpTransactionNo(), attempt.getResponseCode(), attempt.getTransactionStatus(),
-            attempt.getCreatedAt(), attempt.getCompletedAt()))
+            attempt.getCreatedAt(), attempt.getCompletedAt(),
+            displayTime(attempt.getExpiresAt()),
+            attempt.getStatus() == VnPayAttemptStatus.PENDING && attempt.getExpiresAt().isAfter(now)))
         .toList();
+  }
+
+  private String displayTime(Instant instant) {
+    return DISPLAY_DATE.format(instant);
   }
 
   private Map<String, String> singleVnPayValues(MultiValueMap<String, String> input) {

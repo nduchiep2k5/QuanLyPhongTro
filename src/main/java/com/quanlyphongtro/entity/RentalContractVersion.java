@@ -11,6 +11,8 @@ import lombok.Setter;
     name = "rental_contract_versions",
     uniqueConstraints = @UniqueConstraint(columnNames = {"contract_id", "version_number"}))
 public class RentalContractVersion extends BaseEntity {
+  private java.time.LocalDate termEndDate;
+
   @ManyToOne(fetch = FetchType.LAZY)
   @JoinColumn(nullable = false)
   private RentalContract contract;

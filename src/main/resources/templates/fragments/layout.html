@@ -1,61 +1,99 @@
 <!DOCTYPE html>
 <html lang="vi" xmlns:th="http://www.thymeleaf.org">
 <head th:fragment="head">
+<th:block th:fragment="head-content">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Trọ Việt · Tìm nơi ở, an tâm mỗi ngày</title>
 <link th:href="@{/css/app.css}" rel="stylesheet">
 <meta name="_csrf" th:content="${_csrf.token}">
 <meta name="_csrf_header" th:content="${_csrf.headerName}">
+</th:block>
 </head>
 <body>
-<header th:fragment="header">
-<div class="nav container">
-<a class="brand" th:href="@{/}">
-<span class="brand-icon">⌂</span> trọ<span>việt</span>
-</a>
-<nav aria-label="Điều hướng">
-<a th:href="@{/rooms}">Tìm phòng</a>
-<th:block th:if="${me != null}">
-<a th:href="@{/dashboard}">Không gian của tôi</a>
-<a th:href="@{/profile}" th:text="${me.fullName}">
-</a>
-<form th:action="@{/auth/logout}" method="post">
-<button class="link" type="submit">Đăng xuất</button>
-</form>
-</th:block>
-<th:block th:if="${me == null}">
-<a th:href="@{/auth/login}">Đăng nhập</a>
-<a class="button small" th:href="@{/auth/register}">Bắt đầu</a>
-</th:block>
-</nav>
-</div>
-<div class="subnav container" th:if="${me != null}">
-<th:block th:if="${me.role.name() == 'TENANT'}">
-<a th:href="@{/messages}">Tin nhắn</a>
-<a th:href="@{/tenant/favorites}">Yêu thích</a>
-<a th:href="@{/tenant/requests}">Yêu cầu thuê</a>
-<a th:href="@{/tenant/tenancies}">Hồ sơ thuê</a>
-<a th:href="@{/tenant/billing}">Bảng kê tiền thuê</a>
-<a th:href="@{/tenant/notifications}">Thông báo</a>
-</th:block>
-<th:block th:if="${me.role.name() == 'LANDLORD'}">
-<a th:href="@{/messages}">Tin nhắn</a>
-<a th:href="@{/landlord/rooms}">Phòng &amp; bài đăng</a>
-<a th:href="@{/landlord/requests}">Yêu cầu đến</a>
-<a th:href="@{/landlord/tenancies}">Khách thuê &amp; lịch sử</a>
-<a th:href="@{/landlord/billing}">Bảng kê tiền thuê</a>
-</th:block>
-<th:block th:if="${me.role.name() == 'ADMIN'}">
-<a th:href="@{/admin}">Tổng quan</a>
-<a th:href="@{/admin/users}">Tài khoản</a>
-<a th:href="@{/admin/listings}">Kiểm duyệt bài</a>
-<a th:href="@{/admin/reviews}">Nhận xét</a>
-<a th:href="@{/admin/catalog}">Danh mục</a>
-</th:block>
-</div>
+<header th:fragment="header" class="site-header" data-site-header>
+  <div class="site-bar container">
+    <a class="brand site-brand" th:href="@{/}">
+      <span class="brand-icon" aria-hidden="true">⌂</span>
+      <span class="site-wordmark">trọ<span>việt</span></span>
+    </a>
+    <nav class="site-actions" aria-label="Điều hướng chính">
+      <a th:replace="~{fragments/layout :: site-link('/rooms', 'Tìm phòng')}"></a>
+      <details class="site-account" data-site-account th:if="${me != null}">
+        <summary th:aria-label="${'Tài khoản ' + me.fullName}">
+          <span class="site-avatar" aria-hidden="true"
+                th:text="${#strings.toUpperCase(#strings.substring(#strings.defaultString(me.fullName, 'T'), 0, 1))}"></span>
+          <span class="site-account-name" th:text="${me.fullName}"></span>
+          <span class="site-chevron" aria-hidden="true"></span>
+        </summary>
+        <div class="site-account-panel">
+          <div class="site-account-identity">
+            <strong th:text="${me.fullName}"></strong>
+            <span th:text="${@labels.get(me.role.name())}"></span>
+          </div>
+          <a th:replace="~{fragments/layout :: site-link('/dashboard', 'Không gian của tôi')}"></a>
+          <a th:replace="~{fragments/layout :: site-link('/profile', 'Hồ sơ cá nhân')}"></a>
+          <form th:action="@{/auth/logout}" method="post">
+            <button class="site-sign-out" type="submit">Đăng xuất</button>
+          </form>
+        </div>
+      </details>
+      <th:block th:if="${me == null}">
+        <a th:replace="~{fragments/layout :: site-link('/auth/login', 'Đăng nhập')}"></a>
+        <a class="button small" th:href="@{/auth/register}"
+           th:aria-current="${navigationPath == '/auth/register' ? 'page' : null}">Đăng ký</a>
+      </th:block>
+    </nav>
+  </div>
+
+  <details class="site-workspace" data-site-workspace th:if="${me != null}" open>
+    <summary class="site-workspace-toggle">
+      <span class="site-workspace-label container">
+        <span class="site-menu-icon" aria-hidden="true"></span>
+        <span>Menu</span>
+        <span class="site-chevron" aria-hidden="true"></span>
+      </span>
+    </summary>
+    <nav class="site-workspace-links container" aria-label="Menu theo vai trò" th:switch="${me.role.name()}">
+      <th:block th:case="'TENANT'">
+        <a th:replace="~{fragments/layout :: site-link('/messages', 'Tin nhắn')}"></a>
+        <a th:replace="~{fragments/layout :: site-link('/tenant/favorites', 'Yêu thích')}"></a>
+        <a th:replace="~{fragments/layout :: site-link('/tenant/requests', 'Yêu cầu thuê')}"></a>
+        <a th:replace="~{fragments/layout :: site-link('/tenant/tenancies', 'Hồ sơ thuê')}"></a>
+        <a th:replace="~{fragments/layout :: site-link('/tenant/deposits', 'Tiền cọc')}"></a>
+        <a th:replace="~{fragments/layout :: site-link('/tenant/billing', 'Bảng kê tiền thuê')}"></a>
+        <a th:replace="~{fragments/layout :: site-link('/tenant/transfers', 'Chuyển khoản')}"></a>
+        <a th:replace="~{fragments/layout :: site-link('/tenant/notifications', 'Thông báo')}"></a>
+      </th:block>
+      <th:block th:case="'LANDLORD'">
+        <a th:replace="~{fragments/layout :: site-link('/landlord/rooms', 'Phòng &amp; bài đăng')}"></a>
+        <a th:replace="~{fragments/layout :: site-link('/landlord/requests', 'Yêu cầu đến')}"></a>
+        <a th:replace="~{fragments/layout :: site-link('/landlord/tenancies', 'Khách thuê &amp; lịch sử')}"></a>
+        <a th:replace="~{fragments/layout :: site-link('/landlord/deposits', 'Tiền cọc')}"></a>
+        <a th:replace="~{fragments/layout :: site-link('/landlord/billing', 'Bảng kê tiền thuê')}"></a>
+        <a th:replace="~{fragments/layout :: site-link('/landlord/transfers', 'Ngân hàng')}"></a>
+        <a th:replace="~{fragments/layout :: site-link('/landlord/services', 'Dịch vụ')}"></a>
+        <a th:replace="~{fragments/layout :: site-link('/messages', 'Tin nhắn')}"></a>
+      </th:block>
+      <th:block th:case="'ADMIN'">
+        <a th:replace="~{fragments/layout :: site-link('/admin', 'Tổng quan')}"></a>
+        <a th:replace="~{fragments/layout :: site-link('/admin/users', 'Tài khoản')}"></a>
+        <a th:replace="~{fragments/layout :: site-link('/admin/listings', 'Kiểm duyệt bài')}"></a>
+        <a th:replace="~{fragments/layout :: site-link('/admin/reviews', 'Nhận xét')}"></a>
+        <a th:replace="~{fragments/layout :: site-link('/admin/catalog', 'Danh mục')}"></a>
+        <a th:replace="~{fragments/layout :: site-link('/admin/services', 'Dịch vụ &amp; ngân hàng')}"></a>
+      </th:block>
+    </nav>
+  </details>
 </header>
+<a th:fragment="site-link(path, label)" th:href="@{${path}}" th:text="${label}"
+   th:aria-current="${navigationPath == path ? 'page'
+     : (navigationPath != null and path != '/admin' and #strings.startsWith(navigationPath, path + '/') ? 'location' : null)}"></a>
 <div th:fragment="notices">
+<div class="notice" th:if="${planDeadline != null}">
+<span th:text="${'Gói quản lý sắp hết hạn vào ' + @labels.time(planDeadline) + '. '}"></span>
+<a th:href="@{/landlord/services}">Xem gói và gia hạn</a>
+</div>
 <div class="notice success" role="status" th:if="${success}" th:text="${success}">
 </div>
 </div>

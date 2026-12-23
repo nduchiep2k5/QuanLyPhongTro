@@ -11,7 +11,14 @@
 <div class="page-heading">
 <p class="eyebrow">QUẢN TRỊ</p>
 <h1>Kiểm duyệt bài đăng</h1>
+<a class="button secondary small" th:href="@{/admin/listings/waiting.csv(waitAge=${waitAge})}"
+   th:text="|Xuất bài chờ duyệt CSV (${waitingCount} dòng)|"></a>
 </div>
+<div class="notice" th:if="${waitAge != null}">
+  <span th:text="|Chờ duyệt ${waitAge.label()} · Ưu tiên bài chờ lâu nhất.|"></span>
+  <a th:href="@{/admin/listings}">Xem tất cả bài đăng</a>
+</div>
+<div class="empty" th:if="${rooms.isEmpty()}">Không có bài đăng trong danh sách này.</div>
 <article class="panel" th:each="r : ${rooms}">
 <div class="section-heading">
 <div>
@@ -27,6 +34,7 @@
 </div>
 <form class="inline-form" th:action="@{/admin/listings/{id}/moderate(id=${r.id})}" method="post">
 <input type="hidden" name="version" th:value="${r.version}">
+<input th:if="${waitAge != null}" type="hidden" name="waitAge" th:value="${waitAge}">
 <select name="action" aria-label="Quyết định">
 <option value="approve" th:if="${r.listingStatus=='PENDING_REVIEW'}">Duyệt bài</option>
 <option value="reject" th:if="${r.listingStatus=='PENDING_REVIEW'}">Từ chối</option>

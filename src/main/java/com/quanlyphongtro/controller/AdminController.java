@@ -2,10 +2,10 @@ package com.quanlyphongtro.controller;
 
 import com.quanlyphongtro.repository.*;
 import com.quanlyphongtro.service.*;
-import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.LocalDate;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.*;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -22,6 +22,7 @@ public class AdminController {
   private final TenantService tenants;
   private final CategoryRepository categories;
   private final AmenityRepository amenities;
+  private final Clock clock;
 
   @GetMapping
   String dashboard(
@@ -29,7 +30,10 @@ public class AdminController {
       @RequestParam(required = false) LocalDate from,
       @RequestParam(required = false) LocalDate to,
       Model m) {
-    m.addAttribute("stats", admin.stats(auth.current(a).getId(), from, to));
+    Long actor = auth.current(a).getId();
+    m.addAttribute("stats", admin.stats(actor, from, to));
+    m.addAttribute("listingQueue", admin.listingQueue(actor));
+    m.addAttribute("rentalActivity", admin.rentalActivity(actor, from, to));
     return "admin/dashboard";
   }
 
@@ -39,12 +43,31 @@ public class AdminController {
       @RequestParam(required = false) LocalDate from,
       @RequestParam(required = false) LocalDate to) {
     var map = admin.stats(auth.current(a).getId(), from, to);
-    var b = new StringBuilder("\uFEFFChỉ tiêu,Số lượng\r\n");
-    map.forEach((k, v) -> b.append(AdminService.csvCell(k)).append(',').append(v).append("\r\n"));
-    return ResponseEntity.ok()
-        .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=bao-cao.csv")
-        .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
-        .body(b.toString().getBytes(StandardCharsets.UTF_8));
+    var csv = new CsvDownload("Chỉ tiêu", "Số lượng");
+    map.forEach(csv::add);
+    return csv.attachment("tong-hop-hoat-dong_" + CsvDownload.range(from, to));
+  }
+
+  @GetMapping("/rental-activity.csv")
+  ResponseEntity<byte[]> rentalCsv(Authentication a,
+      @RequestParam(required = false) LocalDate from, @RequestParam(required = false) LocalDate to) {
+    var points = admin.rentalActivity(auth.current(a).getId(), from, to).points();
+    var csv = new CsvDownload("Từ ngày", "Đến ngày", "Yêu cầu thuê mới", "Bắt đầu thuê thực tế");
+    for (var point : points) csv.add(point.from(), point.to(), point.first(), point.second());
+    String range = points.isEmpty() ? CsvDownload.range(from, to)
+        : CsvDownload.range(points.getFirst().from(), points.getLast().to());
+    return csv.attachment("hoat-dong-thue-theo-tuan_" + range);
+  }
+
+  @GetMapping("/listings/waiting.csv")
+  ResponseEntity<byte[]> waitingListingsCsv(Authentication a, @RequestParam(required = false) ReviewAge waitAge) {
+    var csv = new CsvDownload("ID bài đăng", "Mã phòng", "Tiêu đề", "Vào hàng chờ (giờ Việt Nam)",
+        "Số giờ chờ", "Nhóm thời gian chờ");
+    for (var row : admin.waitingListings(auth.current(a).getId(), waitAge)) {
+      csv.add(row.id(), row.roomCode(), row.title(), row.since(), row.hours(), row.age().label());
+    }
+    var group = waitAge == null ? "" : "_" + waitAge.fileTag();
+    return csv.attachment("bai-dang-cho-duyet" + group + "_" + LocalDate.now(clock));
   }
 
   @GetMapping("/users")
@@ -62,8 +85,14 @@ public class AdminController {
   }
 
   @GetMapping("/listings")
-  String listings(Authentication a, Model m) {
-    m.addAttribute("rooms", admin.listings(auth.current(a).getId()));
+  String listings(Authentication a, @RequestParam(required = false) ReviewAge waitAge, Model m) {
+    Long actor = auth.current(a).getId();
+    var rooms = admin.listings(actor, waitAge);
+    m.addAttribute("rooms", rooms);
+    m.addAttribute("waitingCount", waitAge == null
+        ? rooms.stream().filter(room -> "PENDING_REVIEW".equals(room.listingStatus())).count()
+        : rooms.size());
+    m.addAttribute("waitAge", waitAge);
     m.addAttribute("audit", admin.audit(auth.current(a).getId()));
     return "admin/listings";
   }
@@ -74,10 +103,12 @@ public class AdminController {
       @RequestParam String action,
       @RequestParam(defaultValue = "") String reason,
       @RequestParam long version,
+      @RequestParam(required = false) ReviewAge waitAge,
       Authentication a,
       RedirectAttributes ra) {
     listings.moderate(id, auth.current(a).getId(), action, reason, version);
     ra.addFlashAttribute("success", "Đã ghi nhận quyết định kiểm duyệt.");
+    if (waitAge != null) ra.addAttribute("waitAge", waitAge);
     return "redirect:/admin/listings";
   }
 

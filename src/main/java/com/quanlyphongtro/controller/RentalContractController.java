@@ -6,7 +6,8 @@ import com.quanlyphongtro.exception.BusinessException;
 import com.quanlyphongtro.service.AuthService;
 import com.quanlyphongtro.service.RentalContractService;
 import jakarta.validation.Valid;
-import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.math.BigDecimal;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.*;
 import org.springframework.security.core.Authentication;
@@ -33,8 +34,9 @@ public class RentalContractController {
   }
 
   @PostMapping("/landlord/tenancies/{id}/contract/draft")
-  String createDraft(@PathVariable Long id, Authentication authentication, RedirectAttributes redirect) {
-    contracts.createDraft(id, auth.current(authentication).getId());
+  String createDraft(@PathVariable Long id, @RequestParam(required = false) LocalDate termEndDate,
+      Authentication authentication, RedirectAttributes redirect) {
+    contracts.createDraft(id, auth.current(authentication).getId(), termEndDate);
     redirect.addFlashAttribute("success", "Đã tạo bản nháp hợp đồng phiên bản 1.");
     return "redirect:/landlord/tenancies/" + id + "/contract";
   }
@@ -54,7 +56,7 @@ public class RentalContractController {
       model.addAttribute("ownerRoute", true);
       return "rental/contract";
     }
-    contracts.createRevision(id, auth.current(authentication).getId(), form.getContent());
+    contracts.createRevision(id, auth.current(authentication).getId(), form.getContent(), form.getTermEndDate());
     redirect.addFlashAttribute("success", "Đã lưu phiên bản mới. Hai bên cần xác nhận lại phiên bản này.");
     return "redirect:/landlord/tenancies/" + id + "/contract";
   }
@@ -85,6 +87,32 @@ public class RentalContractController {
     return "redirect:/tenant/tenancies/" + id + "/contract";
   }
 
+  @PostMapping("/tenant/tenancies/{id}/contract/renewals")
+  String requestRenewal(@PathVariable Long id, @RequestParam LocalDate endsOn,
+      Authentication authentication, RedirectAttributes redirect) {
+    contracts.requestRenewal(id, auth.current(authentication).getId(), endsOn);
+    redirect.addFlashAttribute("success", "Đã gửi yêu cầu gia hạn.");
+    return "redirect:/tenant/tenancies/" + id + "/contract";
+  }
+
+  @PostMapping("/landlord/tenancies/{id}/contract/renewals/{renewalId}")
+  String decideRenewal(@PathVariable Long id, @PathVariable Long renewalId, @RequestParam boolean approve,
+      @RequestParam(required = false) BigDecimal monthlyRent,
+      @RequestParam(required = false) BigDecimal agreedDeposit, @RequestParam(required = false) String reason,
+      Authentication authentication, RedirectAttributes redirect) {
+    contracts.decideRenewal(id, auth.current(authentication).getId(), renewalId, approve, monthlyRent, agreedDeposit, reason);
+    redirect.addFlashAttribute("success", approve ? "Đã tạo phụ lục để hai bên xác nhận." : "Đã từ chối yêu cầu gia hạn.");
+    return "redirect:/landlord/tenancies/" + id + "/contract";
+  }
+
+  @PostMapping("/tenant/tenancies/{id}/contract/renewals/{renewalId}/withdraw")
+  String withdrawRenewal(@PathVariable Long id, @PathVariable Long renewalId, @RequestParam String reason,
+      Authentication authentication, RedirectAttributes redirect) {
+    contracts.withdrawRenewal(id, auth.current(authentication).getId(), renewalId, reason);
+    redirect.addFlashAttribute("success", "Đã rút yêu cầu gia hạn.");
+    return "redirect:/tenant/tenancies/" + id + "/contract";
+  }
+
   @GetMapping({
     "/landlord/tenancies/{id}/contract/versions/{version}/download",
     "/tenant/tenancies/{id}/contract/versions/{version}/download"
@@ -98,7 +126,7 @@ public class RentalContractController {
     var file = contracts.download(id, version, auth.current(authentication).getId(), role);
     return ResponseEntity.ok()
         .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=" + file.filename())
-        .contentType(new MediaType("text", "plain", StandardCharsets.UTF_8))
+        .contentType(MediaType.APPLICATION_PDF)
         .body(file.content());
   }
 
@@ -106,7 +134,9 @@ public class RentalContractController {
     Long actorId = auth.current(authentication).getId();
     var page = contracts.view(id, actorId, role);
     model.addAttribute("contractPage", page);
-    model.addAttribute("draftForm", new Forms.ContractDraft());
+    var draft = new Forms.ContractDraft();
+    if (page.current() != null) draft.setContent(page.current().content());
+    model.addAttribute("draftForm", draft);
     model.addAttribute("signatureForm", signatureForm(page));
     model.addAttribute("ownerRoute", role == Role.LANDLORD);
     return "rental/contract";

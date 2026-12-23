@@ -33,6 +33,10 @@ public class Tenancy extends BaseEntity {
 
   private LocalDate endDate;
 
+  private LocalDate contractEndDate;
+
+  private Integer contractReminderDays;
+
   @Column(precision = 14, scale = 2)
   private BigDecimal monthlyRentSnapshot;
 

@@ -29,6 +29,12 @@ public class Labels {
           Map.entry("COMPLETED", "Đã kết thúc"),
           Map.entry("ISSUED", "Đã phát hành"),
           Map.entry("UNPAID", "Chưa thanh toán"),
+          Map.entry("PENDING_APPROVAL", "Chờ chủ trọ duyệt"),
+          Map.entry("PENDING_PAYMENT", "Chờ thanh toán cọc"),
+          Map.entry("SETTLING", "Chờ quyết toán"),
+          Map.entry("PARTIALLY_REFUNDED", "Đã hoàn một phần"),
+          Map.entry("REFUNDED", "Đã hoàn số dư"),
+          Map.entry("DEDUCTED", "Đã khấu trừ toàn bộ"),
           Map.entry("PAID", "Đã thanh toán"),
           Map.entry("OVERDUE", "Quá hạn"),
           Map.entry("BEFORE_DUE", "Sắp đến hạn"),
@@ -40,10 +46,38 @@ public class Labels {
           Map.entry("EXPIRED", "Hết hạn chờ thanh toán"),
           Map.entry("DUPLICATE", "Đã có thanh toán trước đó"),
           Map.entry("VNPAY", "VNPAY Sandbox"),
+          Map.entry("FREE", "Miễn phí"),
+          Map.entry("BASIC", "Cơ bản"),
+          Map.entry("PRO", "Chuyên nghiệp"),
+          Map.entry("BUSINESS", "Doanh nghiệp"),
+          Map.entry("VERIFIED", "Đã xác minh"),
+          Map.entry("MATCHED", "Đã khớp"),
+          Map.entry("MANUAL", "Chờ kiểm tra thủ công"),
+          Map.entry("AMOUNT", "Sai số tiền"),
+          Map.entry("REVIEW", "Cần đối soát"),
+          Map.entry("VIETQR", "Chuyển khoản VietQR"),
           Map.entry("CASH", "Tiền mặt"),
           Map.entry("VISIBLE", "Đang hiển thị"),
           Map.entry("HIDDEN", "Đã ẩn"),
           Map.entry("DELETED", "Đã xóa"));
+
+  public String time(java.time.Instant instant) {
+    return com.quanlyphongtro.service.DepositService.time(instant);
+  }
+
+  public String money(java.math.BigDecimal value) {
+    return java.text.NumberFormat.getNumberInstance(java.util.Locale.forLanguageTag("vi-VN"))
+        .format(value) + " ₫";
+  }
+
+  public String serviceState(String state) {
+    return switch (state) {
+      case "REFUNDED" -> "Đã hoàn phí";
+      case "PENDING" -> "Chờ VNPAY";
+      case "PAID" -> "Đã kích hoạt";
+      default -> get(state);
+    };
+  }
 
   public String get(String key) {
     return labels.getOrDefault(key, key);

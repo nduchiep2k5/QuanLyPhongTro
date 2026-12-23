@@ -28,6 +28,8 @@ public class Listing extends BaseEntity {
   @Column(nullable = false, precision = 14, scale = 2)
   private BigDecimal deposit;
 
+  @Embedded private DepositTerms terms = new DepositTerms();
+
   @Column(nullable = false, precision = 14, scale = 2)
   private BigDecimal electricityUnitPrice;
 

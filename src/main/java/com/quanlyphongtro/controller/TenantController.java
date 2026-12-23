@@ -68,6 +68,7 @@ public class TenantController {
   @GetMapping("/tenancies")
   String tenancies(Authentication a, Model m) {
     m.addAttribute("rows", rentals.tenancies(auth.current(a).getId(), false));
+    m.addAttribute("today", RentalService.today());
     m.addAttribute("owner", false);
     return "rental/tenancies";
   }

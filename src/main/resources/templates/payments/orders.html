@@ -1,0 +1,51 @@
+<section class="panel" xmlns:th="http://www.thymeleaf.org" th:fragment="orders(admin)"
+         th:id="${admin ? 'service-orders' : null}">
+  <h2>Lịch sử phí dịch vụ</h2>
+  <p class="muted">Chỉ IPN hợp lệ mới kích hoạt dịch vụ. Đơn quá hạn có tiền về cần đối soát và hoàn thủ công.</p>
+  <th:block th:if="${admin}">
+    <form class="inline-form" method="get" th:action="@{/admin/services} + '#service-orders'">
+      <input th:if="${bankAge != null}" type="hidden" name="bankAge" th:value="${bankAge}">
+      <label>Trạng thái
+        <select name="orderStatus">
+          <option value="ALL" th:selected="${orderFilter.status().name() == 'ALL'}">Tất cả</option>
+          <option value="PAID" th:selected="${orderFilter.status().name() == 'PAID'}">Đã kích hoạt</option>
+          <option value="REVIEW" th:selected="${orderFilter.status().name() == 'REVIEW'}">Chờ đối soát</option>
+          <option value="REFUNDED" th:selected="${orderFilter.status().name() == 'REFUNDED'}">Đã hoàn phí</option>
+        </select>
+      </label>
+      <label>Tạo từ ngày<input type="date" name="orderFrom" th:value="${orderFilter.orderFrom}"></label>
+      <label>Tạo đến ngày<input type="date" name="orderTo" th:value="${orderFilter.orderTo}"></label>
+      <div class="actions">
+        <button>Lọc giao dịch</button>
+        <a class="button secondary" th:if="${orderFilter.applied()}"
+           th:href="@{/admin/services(bankAge=${bankAge})} + '#service-orders'">Xóa lọc giao dịch</a>
+      </div>
+    </form>
+    <div class="actions">
+      <a class="button secondary small"
+         th:href="@{/admin/services/orders.csv(orderStatus=${orderFilter.status()},orderFrom=${orderFilter.orderFrom},orderTo=${orderFilter.orderTo})}"
+         th:text="|Xuất giao dịch CSV (${orders.size()} dòng)|"></a>
+    </div>
+  </th:block>
+  <p th:if="${orders.isEmpty()}" th:text="${admin and orderFilter.applied() ? 'Không có giao dịch phù hợp.' : 'Chưa có giao dịch.'}"></p>
+  <article th:each="o : ${orders}">
+    <h3 th:text="${o.title + ' · ' + @labels.money(o.amount) + (o.roomId == null ? '' : ' · Phòng #' + o.roomId)}"></h3>
+    <span class="badge" th:text="${@labels.serviceState(o.stateAt(now))}"></span>
+    <p th:if="${admin}" th:text="${'Chủ trọ #' + o.ownerId}"></p>
+    <p th:text="${o.reference + ' · ' + @labels.time(o.createdAt) + (o.coupon != null ? ' · Mã ' + o.coupon : '')}"></p>
+    <p th:if="${o.processedAt == null}" th:text="${'Hạn thanh toán ' + @labels.time(o.expiresAt)}"></p>
+    <p th:if="${o.processedAt != null}" th:text="${'Xử lý ' + @labels.time(o.processedAt) + ' · VNPAY ' + (o.transactionNo ?: o.resultCode)}"></p>
+    <p th:text="${o.resolution}"></p>
+    <form th:if="${admin and o.state=='REVIEW'}" method="post" th:action="@{/admin/services/orders/{id}/refund(id=${o.id})}" data-confirm="Đã hoàn tiền thực tế? Thao tác chỉ ghi nhận biên nhận.">
+      <input th:if="${bankAge != null}" type="hidden" name="bankAge" th:value="${bankAge}">
+      <th:block th:replace="~{payments/orders :: order-filter-fields(${orderFilter})}"></th:block>
+      <label>Biên nhận đã hoàn<input name="receipt" required maxlength="150"></label><button>Ghi nhận đã hoàn phí</button>
+    </form>
+  </article>
+</section>
+
+<th:block xmlns:th="http://www.thymeleaf.org" th:fragment="order-filter-fields(filter)">
+  <input th:if="${filter.status().name() != 'ALL'}" type="hidden" name="orderStatus" th:value="${filter.status()}">
+  <input th:if="${filter.orderFrom != null}" type="hidden" name="orderFrom" th:value="${filter.orderFrom}">
+  <input th:if="${filter.orderTo != null}" type="hidden" name="orderTo" th:value="${filter.orderTo}">
+</th:block>
