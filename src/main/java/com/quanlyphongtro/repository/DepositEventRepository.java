@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.*;
 
 public interface DepositEventRepository extends JpaRepository<DepositEvent, Long> {
   List<DepositEvent> findByDepositIdOrderByIdDesc(Long id);
+  List<DepositEvent> findByDepositRequestTenantIdAndKindNotOrderByIdDesc(Long tenantId, String kind);
   Optional<DepositEvent> findByReference(String reference);
   boolean existsByResultFor(String reference);
 

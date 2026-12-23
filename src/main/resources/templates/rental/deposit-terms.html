@@ -1,0 +1,5 @@
+<div xmlns:th="http://www.thymeleaf.org" th:fragment="terms(t)">
+  <p th:text="${'Thanh toán trong ' + t.paymentHours + ' giờ sau khi duyệt. Phòng được giữ thêm ' + t.holdDays + ' ngày sau khi xác nhận thu cọc để hai bên ký hợp đồng.'}"></p>
+  <p th:text="${'Hoàn trả trong ' + t.refundDays + ' ngày từ khi kết thúc thuê hoặc hủy giữ phòng. ' + t.refundTerms}"></p>
+  <p th:text="${'Điều kiện khấu trừ · ' + t.deductionTerms}"></p>
+</div>

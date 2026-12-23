@@ -9,7 +9,13 @@
     <h1>Thông báo thanh toán</h1>
     <p class="muted">Nhắc hạn thanh toán được lưu tại đây; email được gửi khi SMTP đã bật.</p>
   </div>
-  <div class="empty" th:if="${notifications.isEmpty()}">Bạn chưa có thông báo thanh toán.</div>
+  <article class="panel" th:each="e : ${depositAlerts}">
+    <p class="muted" th:text="${e.date}"></p>
+    <h2 th:text="${'Cọc · ' + e.title}"></h2>
+    <p th:text="${e.detail + (e.amount > 0 ? ' · ' + e.amount + ' ₫' : '')}"></p>
+    <a th:href="@{/tenant/deposits} + '#coc-' + ${e.depositId}">Xem tiền cọc</a>
+  </article>
+  <div class="empty" th:if="${notifications.isEmpty() and depositAlerts.isEmpty()}">Bạn chưa có thông báo thanh toán.</div>
   <article class="panel" th:each="n : ${notifications}">
     <div class="section-heading">
       <h2 th:text="${n.title + ' · ' + n.period}"></h2>

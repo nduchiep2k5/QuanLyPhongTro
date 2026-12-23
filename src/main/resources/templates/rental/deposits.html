@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head}"></head>
+<body>
+<header th:replace="~{fragments/layout :: header}"></header>
+<main class="container deposits">
+  <div th:replace="~{fragments/layout :: notices}"></div>
+  <div class="page-heading">
+    <p class="eyebrow">HỒ SƠ THUÊ</p>
+    <h1 th:text="${owner ? 'Quản lý tiền cọc' : 'Tiền cọc của tôi'}"></h1>
+    <p class="muted">Thời gian theo giờ Việt Nam. Kết quả VNPAY chỉ cập nhật sau khi hệ thống xác minh IPN.</p>
+  </div>
+  <section th:if="${owner}" class="panel">
+    <div class="deposit-totals">
+      <div>Yêu cầu<strong th:text="${overview.rows.size()}"></strong></div>
+      <div>Đã nhận<strong th:text="${#numbers.formatDecimal(overview.received,1,'POINT',0,'COMMA') + ' ₫'}"></strong></div>
+      <div>Đang giữ<strong th:text="${#numbers.formatDecimal(overview.held,1,'POINT',0,'COMMA') + ' ₫'}"></strong></div>
+      <div>Đã hoàn<strong th:text="${#numbers.formatDecimal(overview.refunded,1,'POINT',0,'COMMA') + ' ₫'}"></strong></div>
+      <div>Đã trừ<strong th:text="${#numbers.formatDecimal(overview.deducted,1,'POINT',0,'COMMA') + ' ₫'}"></strong></div>
+    </div>
+    <p class="notice" th:if="${overview.excess > 0}" th:text="${'Đối soát riêng · Cần hoàn khoản thừa ' + overview.excess + ' ₫'}"></p>
+    <details th:if="${!overview.pending.isEmpty()}" open>
+      <summary th:text="${'Chờ xử lý (' + overview.pending.size() + ')'}"></summary>
+      <p th:each="p : ${overview.pending}"><a th:href="${'#coc-' + p.id}"
+          th:text="${p.title + ' · ' + p.tenant + ' — ' + (p.excess > 0 ? 'Hoàn khoản thừa' : (p.awaitingSignature ? 'Chờ ký' : @labels.get(p.status)))}"></a></p>
+    </details>
+  </section>
+  <p class="empty" th:if="${overview.rows.isEmpty()}">Chưa có yêu cầu đặt cọc.</p>
+  <article class="panel" th:each="d : ${overview.rows}" th:id="${'coc-' + d.id}">
+    <div class="section-heading">
+      <h2 th:text="${'#' + d.id + ' · ' + d.title}"></h2>
+      <span class="badge" th:text="${@labels.get(d.status)}"></span>
+    </div>
+    <p th:if="${owner}" th:text="${'Người thuê · ' + d.tenant}"></p>
+    <strong th:text="${'Tiền cọc ' + #numbers.formatDecimal(d.amount,1,'POINT',0,'COMMA') + ' ₫'}"></strong>
+    <p th:if="${d.method != null}" th:text="${'Đã nhận ' + d.paid + ' · ' + @labels.get(d.method) + ' · Đã hoàn ' + d.refunded + ' ₫ · Đã trừ ' + d.deducted + ' ₫ · Còn giữ ' + d.balance + ' ₫'}"></p>
+    <p class="notice" th:if="${d.status == 'PENDING_PAYMENT'}" th:text="${'Thanh toán trước ' + d.due + ' để tiếp tục giữ phòng.'}"></p>
+    <p class="notice" th:if="${d.awaitingSignature}" th:text="${'Hai bên cần ký hợp đồng trước ' + d.hold + '. Quá hạn sẽ giải phóng phòng và chuyển sang quyết toán.'}"></p>
+    <p class="notice" th:if="${d.refundDue != null and d.balance > 0}" th:text="${'Hạn hoàn trả ' + d.refundDue}"></p>
+    <details>
+      <summary>Điều khoản đã chốt</summary>
+      <div th:replace="~{rental/deposit-terms :: terms(${d.terms})}"></div>
+    </details>
+    <div class="actions" th:if="${d.status=='PENDING_APPROVAL'}">
+      <th:block th:if="${owner}">
+        <form method="post" th:action="@{/landlord/requests/{id}/decide(id=${d.requestId})}" data-confirm="Giữ phòng và từ chối các yêu cầu còn lại?">
+          <input type="hidden" name="accept" value="true"><button>Duyệt và giữ phòng</button>
+        </form>
+        <form method="post" th:action="@{/landlord/requests/{id}/decide(id=${d.requestId})}" data-confirm="Từ chối đặt cọc?">
+          <input type="hidden" name="accept" value="false">
+          <label>Lý do từ chối<input required name="reason" maxlength="1000"></label><button class="secondary">Từ chối</button>
+        </form>
+      </th:block>
+      <form th:unless="${owner}" method="post" th:action="@{/tenant/requests/{id}/cancel(id=${d.requestId})}" data-confirm="Hủy yêu cầu thuê và cọc?">
+        <button class="secondary">Hủy yêu cầu</button>
+      </form>
+    </div>
+    <th:block th:if="${d.status=='PENDING_PAYMENT'}">
+      <p th:if="${d.pending}">Đang chờ VNPAY. Nếu đã trả tiền, hãy chờ xác nhận và không thanh toán thêm.</p>
+      <p th:if="${!owner and !d.pending}">Để thanh toán trực tiếp, giao tiền cho chủ trọ và yêu cầu xác nhận tại đây.</p>
+      <div class="actions">
+        <form th:if="${owner and !d.pending}" method="post" th:action="@{/landlord/deposits/{id}/cash(id=${d.id})}" data-confirm="Bạn đã nhận đủ tiền cọc trực tiếp?">
+          <button>Xác nhận đã thu trực tiếp</button>
+        </form>
+        <form th:if="${!owner and !d.pending and vnpayEnabled}" method="post" th:action="@{/tenant/deposits/{id}/vnpay(id=${d.id})}" data-confirm="Tiếp tục thanh toán tiền cọc qua VNPAY?">
+          <button>Trả cọc qua VNPAY Sandbox</button>
+        </form>
+        <form th:unless="${owner}" method="post" th:action="@{/tenant/deposits/{id}/cancel(id=${d.id})}" data-confirm="Hủy giữ phòng? Nếu đã chuyển tiền, hãy chờ xác nhận.">
+          <button class="secondary">Hủy giữ phòng</button>
+        </form>
+      </div>
+    </th:block>
+    <p th:if="${d.method != null}"><a class="button secondary" th:href="${owner} ? @{/landlord/tenancies/{id}/contract(id=${d.tenancyId})} : @{/tenant/tenancies/{id}/contract(id=${d.tenancyId})}">Hợp đồng thuê</a></p>
+    <p class="notice" th:if="${d.excess > 0}" th:text="${'Phải hoàn riêng ' + d.excess + ' ₫ do giao dịch thừa hoặc đến muộn.'}"></p>
+    <form class="panel" th:if="${owner and (d.excess > 0 or d.status == 'SETTLING' or d.status == 'PARTIALLY_REFUNDED')}"
+        method="post" th:action="@{/landlord/deposits/{id}/settle(id=${d.id})}" data-confirm="Ghi sổ giao dịch đã thực hiện? Hệ thống không chuyển tiền thay bạn.">
+      <h3>Quyết toán thủ công</h3>
+      <input type="hidden" name="version" th:value="${d.version}">
+      <div class="form-grid">
+        <label>Giao dịch<select name="action">
+          <option th:if="${d.excess > 0}" value="EXCESS_RETURN">Đã hoàn khoản thừa</option>
+          <th:block th:if="${d.status == 'SETTLING' or d.status == 'PARTIALLY_REFUNDED'}">
+            <option value="REFUND">Đã hoàn tiền cọc</option><option value="DEDUCT">Khấu trừ theo thỏa thuận</option>
+          </th:block>
+        </select></label>
+        <label>Số tiền (₫)<input name="amount" type="number" min="0.01" step="0.01" required></label>
+      </div>
+      <label>Lý do hoặc mã biên nhận<input name="reason" required maxlength="1000"></label>
+      <label class="check"><input name="confirmed" type="checkbox" value="true" required>Tôi đã hoàn tiền thực tế hoặc đã đối chiếu khoản trừ theo thỏa thuận.</label>
+      <button>Ghi nhận giao dịch</button>
+    </form>
+    <details>
+      <summary>Thông báo và lịch sử giao dịch</summary>
+      <div th:each="e : ${d.history}">
+        <p class="muted" th:text="${e.date + ' · ' + e.actor}"></p>
+        <p th:text="${e.detail + (e.amount > 0 ? ' · ' + e.amount + ' ₫' : '')}"></p>
+        <small th:if="${e.reference != null}" th:text="${'Mã ' + e.reference + (e.transaction == null ? '' : ' · VNPAY ' + e.transaction)}"></small>
+      </div>
+    </details>
+  </article>
+</main>
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+<script th:src="@{/js/app.js}" defer></script>
+</body>
+</html>

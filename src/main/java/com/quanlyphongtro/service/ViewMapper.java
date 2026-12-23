@@ -12,6 +12,7 @@ public class ViewMapper {
   private final RoomImageRepository images;
   private final RoomAmenityRepository amenities;
   private final ReviewRepository reviews;
+  private final RentalDepositRepository deposits;
 
   public RoomCard card(Listing l) {
     var r = l.getRoom();
@@ -62,6 +63,7 @@ public class ViewMapper {
         q.getRentSnapshot(),
         q.getMessage(),
         q.getDecisionReason(),
+        q.getDepositSnapshot(),
         q.getCreatedAt());
   }
 
@@ -78,6 +80,7 @@ public class ViewMapper {
         t.getEndDate(),
         t.getMonthlyRentSnapshot(),
         t.getRoomAddressSnapshot(),
+        deposits.findByTenancyId(t.getId()).map(d -> d.getStatus().name()).orElse(null),
         reviews.findByTenancyId(t.getId()).map(Review::getId).orElse(null));
   }
 

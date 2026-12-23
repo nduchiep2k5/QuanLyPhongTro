@@ -50,6 +50,7 @@ public final class Views {
       BigDecimal rent,
       String message,
       String reason,
+      BigDecimal deposit,
       Instant createdAt) {}
 
   public record TenancyRow(
@@ -64,6 +65,7 @@ public final class Views {
       LocalDate endDate,
       BigDecimal rent,
       String address,
+      String depositStatus,
       Long reviewId) {}
 
   public record ReviewRow(

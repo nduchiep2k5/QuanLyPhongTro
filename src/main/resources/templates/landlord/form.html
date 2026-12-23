@@ -77,10 +77,15 @@
 <small class="field-error" th:if="${#fields.hasErrors('monthlyRent')}" th:errors="*{monthlyRent}">
 </small>
 </label>
-<label>Tiền cọc (₫)<input type="number" th:field="*{deposit}" required min="0" step="0.01">
+<label>Tiền cọc (₫) · Nhập 0 nếu không yêu cầu<input type="number" th:field="*{deposit}" required min="0" step="1">
 <small class="field-error" th:if="${#fields.hasErrors('deposit')}" th:errors="*{deposit}">
 </small>
 </label>
+<label>Hạn trả cọc sau duyệt (giờ)<input type="number" required min="1" max="720" th:field="*{terms.paymentHours}"></label>
+<label>Giữ phòng sau thu cọc (ngày)<input type="number" required min="1" max="365" th:field="*{terms.holdDays}"></label>
+<label>Hạn hoàn cọc sau khi kết thúc (ngày)<input type="number" required min="1" max="365" th:field="*{terms.refundDays}"></label>
+<label>Điều kiện hoàn trả<textarea th:field="*{terms.refundTerms}" required maxlength="500"></textarea></label>
+<label>Điều kiện khấu trừ<textarea th:field="*{terms.deductionTerms}" required maxlength="500"></textarea></label>
 <label>Giá điện (₫/kWh)<input type="number" th:field="*{electricityUnitPrice}" required min="0" step="0.01">
 <small class="field-error" th:if="${#fields.hasErrors('electricityUnitPrice')}" th:errors="*{electricityUnitPrice}">
 </small>

@@ -1026,3 +1026,13 @@ h1 {
 
 }
 
+
+.deposits article { overflow-wrap:anywhere; scroll-margin-top:6rem }
+.deposits details { margin:1rem 0 }
+.deposits summary { cursor:pointer; font-weight:600 }
+.deposit-totals {
+  display:grid;
+  gap:1rem;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr));
+}
+.deposit-totals strong { display:block; font-size:1.2rem; overflow-wrap:anywhere }
