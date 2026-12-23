@@ -12,12 +12,14 @@ public class ViewMapper {
   private final RoomImageRepository images;
   private final RoomAmenityRepository amenities;
   private final ReviewRepository reviews;
+  private final RentalDepositRepository deposits;
 
   public RoomCard card(Listing l) {
     var r = l.getRoom();
     return new RoomCard(
         r.getId(),
         l.getId(),
+        r.getCode(),
         l.getTitle(),
         l.getDescription(),
         r.getCategory().getName(),
@@ -30,6 +32,7 @@ public class ViewMapper {
         r.getMaxOccupants(),
         l.getMonthlyRent(),
         l.getDeposit(),
+        l.getTerms(),
         l.getElectricityUnitPrice(),
         l.getWaterUnitPrice(),
         l.getWaterBillingMethod().name(),
@@ -46,7 +49,8 @@ public class ViewMapper {
             .map(i -> new Image(i.getId(), i.getAltText(), i.isCover()))
             .toList(),
         amenities.findByRoomId(r.getId()).stream().map(a -> a.getAmenity().getName()).toList(),
-        l.getModerationReason());
+        l.getModerationReason(),
+        r.getPromotion() == null ? 0 : r.getPromotion().rank(java.time.Instant.now()));
   }
 
   public RequestRow request(RentalRequest q) {
@@ -61,6 +65,7 @@ public class ViewMapper {
         q.getRentSnapshot(),
         q.getMessage(),
         q.getDecisionReason(),
+        q.getDepositSnapshot(),
         q.getCreatedAt());
   }
 
@@ -75,8 +80,10 @@ public class ViewMapper {
         t.getPlannedStartDate(),
         t.getActualStartDate(),
         t.getEndDate(),
+        t.getContractEndDate(),
         t.getMonthlyRentSnapshot(),
         t.getRoomAddressSnapshot(),
+        deposits.findByTenancyId(t.getId()).map(d -> d.getStatus().name()).orElse(null),
         reviews.findByTenancyId(t.getId()).map(Review::getId).orElse(null));
   }
 

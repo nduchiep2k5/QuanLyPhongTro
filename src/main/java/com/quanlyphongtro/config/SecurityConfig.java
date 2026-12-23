@@ -4,6 +4,7 @@ import com.quanlyphongtro.enums.AccountStatus;
 import com.quanlyphongtro.repository.AccountRepository;
 import com.quanlyphongtro.security.*;
 import org.springframework.context.annotation.*;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.core.session.*;
 import org.springframework.security.core.userdetails.*;
@@ -48,7 +49,8 @@ public class SecurityConfig {
   @Bean
   SecurityFilterChain security(
       HttpSecurity http, AccountRepository accounts, SessionRegistry registry) throws Exception {
-    http.authorizeHttpRequests(
+    http.csrf(c -> c.ignoringRequestMatchers("/sepay/webhook/*"))
+        .authorizeHttpRequests(
             a ->
                 a.requestMatchers(
                         "/",
@@ -63,12 +65,17 @@ public class SecurityConfig {
                         "/api/geocoding/locations",
                         "/error")
                     .permitAll()
+                    .requestMatchers(HttpMethod.POST, "/sepay/webhook/*").permitAll()
+                    .requestMatchers(HttpMethod.GET, "/vnpay/ipn")
+                    .permitAll()
                     .requestMatchers("/admin/**")
                     .hasRole("ADMIN")
                     .requestMatchers("/landlord/**")
                     .hasRole("LANDLORD")
                     .requestMatchers("/tenant/**")
                     .hasRole("TENANT")
+                    .requestMatchers("/messages/**")
+                    .authenticated()
                     .anyRequest()
                     .authenticated())
         .formLogin(

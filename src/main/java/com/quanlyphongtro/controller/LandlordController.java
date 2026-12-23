@@ -38,8 +38,9 @@ public class LandlordController {
 
   @GetMapping("/rooms/{id}/edit")
   String edit(@PathVariable Long id, Authentication a, Model m) {
-    m.addAttribute("form", query.edit(id, auth.current(a).getId()));
-    m.addAttribute("existingImages", query.detail(id, auth.current(a).getId()).images());
+    Long owner = auth.current(a).getId();
+    m.addAttribute("form", query.edit(id, owner));
+    addRoomDetails(id, owner, m);
     return "landlord/form";
   }
 
@@ -51,17 +52,24 @@ public class LandlordController {
       @RequestParam(required = false) List<MultipartFile> files,
       Model m,
       RedirectAttributes ra) {
+    Long owner = auth.current(a).getId();
     if (b.hasErrors()) {
-      m.addAttribute(
-          "existingImages",
-          f.getRoomId() == null
-              ? List.of()
-              : query.detail(f.getRoomId(), auth.current(a).getId()).images());
+      addRoomDetails(f.getRoomId(), owner, m);
       return "landlord/form";
     }
-    listings.save(auth.current(a).getId(), f, files);
+    listings.save(owner, f, files);
     ra.addFlashAttribute("success", "Đã lưu phòng. Bài mới cần gửi duyệt trước khi hiển thị.");
     return "redirect:/landlord/rooms";
+  }
+
+  private void addRoomDetails(Long roomId, Long owner, Model model) {
+    if (roomId == null) {
+      model.addAttribute("existingImages", List.of());
+      return;
+    }
+    var room = query.detail(roomId, owner);
+    model.addAttribute("roomCode", room.code());
+    model.addAttribute("existingImages", room.images());
   }
 
   @PostMapping("/rooms/{id}/action")

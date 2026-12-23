@@ -1,0 +1,6 @@
+package com.quanlyphongtro.enums;
+
+public enum DepositStatus {
+  PENDING_APPROVAL, PENDING_PAYMENT, PAID, REJECTED, CANCELLED, EXPIRED,
+  SETTLING, PARTIALLY_REFUNDED, REFUNDED, DEDUCTED
+}

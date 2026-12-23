@@ -29,10 +29,17 @@
 </p>
 <p th:if="${r.actualStartDate != null}" th:text="${'Ngày nhận: ' + r.actualStartDate + (r.endDate != null ? ' · Kết thúc: ' + r.endDate : '')}">
 </p>
+<p th:if="${r.contractEndDate != null and r.status == 'ACTIVE'}"
+   th:text="${(r.contractEndDate.isBefore(today) ? 'Hợp đồng đã hết hạn vào ' : 'Hợp đồng có hiệu lực đến hết ') + #temporals.format(r.contractEndDate, 'dd/MM/yyyy')}"></p>
+<p th:if="${r.depositStatus != null}"><a th:href="${owner} ? @{/landlord/deposits} : @{/tenant/deposits}" th:text="${'Cọc · ' + @labels.get(r.depositStatus)}"></a></p>
+<div class="actions">
+<a class="button secondary" th:if="${owner}" th:href="@{/landlord/tenancies/{id}/contract(id=${r.id})}">Hợp đồng</a>
+<a class="button secondary" th:unless="${owner}" th:href="@{/tenant/tenancies/{id}/contract(id=${r.id})}">Hợp đồng</a>
+</div>
 <div class="actions" th:if="${owner and (r.status=='PENDING_MOVE_IN' or r.status=='ACTIVE')}">
 <form th:action="@{/landlord/tenancies/{id}/action(id=${r.id})}" method="post" data-confirm="Xác nhận cập nhật hồ sơ thuê này?">
 <select name="action" aria-label="Thao tác hồ sơ">
-<option value="receive" th:if="${r.status=='PENDING_MOVE_IN'}">Xác nhận nhận phòng</option>
+<option value="receive" th:if="${r.status=='PENDING_MOVE_IN' and r.depositStatus == null}">Xác nhận nhận phòng</option>
 <option value="cancel" th:if="${r.status=='PENDING_MOVE_IN'}">Hủy giữ phòng</option>
 <option value="end" th:if="${r.status=='ACTIVE'}">Kết thúc thuê</option>
 </select>

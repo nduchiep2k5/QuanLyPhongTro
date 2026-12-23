@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head}"></head>
+<body>
+<header th:replace="~{fragments/layout :: header}"></header>
+<main class="container">
+  <div th:replace="~{fragments/layout :: notices}"></div>
+  <div class="page-heading">
+    <p class="eyebrow">HỒ SƠ CỦA TÔI</p>
+    <h1>Bảng kê tiền thuê</h1>
+    <p class="muted">Các bảng kê đã phát hành cho hồ sơ thuê của bạn.</p>
+  </div>
+  <div class="empty" th:if="${statements.isEmpty()}">Chưa có bảng kê được phát hành.</div>
+  <article class="panel" th:each="s : ${statements}">
+    <div class="section-heading">
+      <h2 th:text="${s.title + ' · ' + s.period}"></h2>
+      <span class="badge" th:text="${@labels.get(s.status)}"></span>
+    </div>
+    <p class="muted" th:text="${s.address}"></p>
+    <p th:text="${'Tổng tiền: ' + s.totalAmount + ' ₫'}"></p>
+    <p class="muted" th:text="${'Hạn thanh toán: ' + s.dueDate}"></p>
+    <a class="button secondary" th:href="@{/tenant/billing/{id}(id=${s.id})}">Xem chi tiết</a>
+  </article>
+  <p class="muted">Đây là bảng kê nội bộ tiền thuê, không phải hóa đơn VAT.</p>
+</main>
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+<script th:src="@{/js/app.js}" defer></script>
+</body>
+</html>

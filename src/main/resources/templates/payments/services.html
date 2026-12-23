@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head}"></head>
+<body>
+<header th:replace="~{fragments/layout :: header}"></header>
+<main class="container commerce">
+<div th:replace="~{fragments/layout :: notices}"></div>
+<div class="page-heading"><p class="eyebrow">TRỌ VIỆT · CHỦ TRỌ</p><h1>Gói quản lý và quảng bá</h1></div>
+<section class="panel">
+  <h2 th:text="${@labels.get(member.plan) + ' · ' + member.used + '/' + member.limit + ' phòng'}"></h2>
+  <p th:if="${member.expires != null}" th:class="${member.expiring ? 'notice' : 'muted'}"
+     th:text="${(member.plan == 'FREE' ? 'Gói trả phí đã hết hạn lúc ' : (member.expiring ? 'Sắp hết hạn, hãy gia hạn trước ' : 'Có hiệu lực đến ')) + @labels.time(member.expires)}"></p>
+  <p>Hết hạn sẽ chuyển về miễn phí. Hồ sơ, hợp đồng, thu tiền và quyết toán cọc vẫn sử dụng được. Phòng lưu trữ không tính vào hạn mức.</p>
+  <p>Gia hạn cộng thêm thời gian. Khi nâng cấp, thời gian còn lại được quy đổi theo giá niêm yết mỗi ngày của hai gói.</p>
+  <p class="notice" th:unless="${enabled}">Chưa cấu hình VNPAY Sandbox. Tạm thời chưa thể mua dịch vụ.</p>
+</section>
+<section class="panel" th:unless="${monthly.isEmpty()}">
+  <h2>Thu và công nợ theo kỳ</h2>
+  <p class="muted">Theo tháng của bảng kê đã phát hành, loại trừ tiền cọc.</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Kỳ</th><th>Tiền thuê đã thu</th><th>Điện, nước và phí đã thu</th><th>Chưa thu</th></tr></thead>
+    <tbody><tr th:each="m : ${monthly}"><td th:text="${m.period}"></td>
+      <td th:text="${@labels.money(m.rentPaid)}"></td><td th:text="${@labels.money(m.feesPaid)}"></td>
+      <td th:text="${@labels.money(m.outstanding)}"></td></tr></tbody>
+  </table></div>
+</section>
+<h2>Chọn gói quản lý</h2>
+<div class="offers">
+  <article class="panel" th:each="p : ${offers}" th:if="${p.enabled and p.roomLimit > 0}">
+    <div>
+      <h3 th:text="${p.title}"></h3>
+      <strong th:text="${@labels.money(p.price) + (p.days == 0 ? '' : ' / ' + p.days + ' ngày')}"></strong>
+      <p th:text="${'Tối đa ' + p.roomLimit + ' phòng'}"></p>
+      <p>Hợp đồng PDF, quản lý cọc, bảng kê và VietQR.</p>
+      <p th:if="${p.days > 0}">Báo cáo thu và công nợ theo kỳ.</p>
+      <p th:if="${p.code == 'PRO' or p.code == 'BUSINESS'}">Tự động đối soát khi đã kết nối SePay.</p>
+    </div>
+    <form th:if="${enabled and p.days > 0 and (member.plan == 'FREE' or member.plan == p.code or p.roomLimit > member.limit)}" th:action="@{/landlord/services/buy}" method="post" data-confirm="Mở VNPAY Sandbox để kiểm tra số tiền và thanh toán gói?">
+      <input type="hidden" name="product" th:value="${p.code}">
+      <label>Mã giảm giá (nếu có)<input name="coupon" maxlength="24"></label>
+      <button th:text="${member.plan == p.code ? 'Gia hạn' : 'Mua gói'}"></button>
+    </form>
+  </article>
+</div>
+<h2>Quảng bá tin đăng</h2>
+<details th:if="${!ads.isEmpty()}">
+  <summary>Xem hạn quảng bá</summary>
+  <p th:each="ad : ${ads}" th:text="${ad.room + ' · Nổi bật đến ' + @labels.time(ad.featured) + ' · VIP đến ' + @labels.time(ad.vip) + ' · Đặc biệt đến ' + @labels.time(ad.premium) + ' · Đẩy gần nhất ' + @labels.time(ad.bumped)}"></p>
+</details>
+<p>Tin nổi bật có nhãn. VIP ưu tiên trên danh sách mặc định, VIP đặc biệt ưu tiên cao nhất cả ở trang chủ. Đẩy tin cập nhật vị trí trong cùng nhóm. Thời hạn tiếp tục chạy khi tin ẩn.</p>
+<div class="offers">
+  <article class="panel" th:each="p : ${offers}" th:if="${p.enabled and p.roomLimit == 0}">
+    <h3 th:text="${p.title}"></h3>
+    <strong th:text="${@labels.money(p.price) + (p.days > 0 ? ' / ' + p.days + ' ngày' : ' / lần')}"></strong>
+    <form th:if="${enabled and !rooms.isEmpty()}" th:action="@{/landlord/services/buy}" method="post" data-confirm="Mua quảng bá cho phòng đã chọn qua VNPAY Sandbox?">
+      <input type="hidden" name="product" th:value="${p.code}">
+      <label>Tin đang công khai<select name="roomId" required><option th:each="r : ${rooms}" th:value="${r.id}" th:text="${r.title}"></option></select></label>
+      <label>Mã giảm giá<input name="coupon" maxlength="24"></label><button>Quảng bá</button>
+    </form>
+  </article>
+</div>
+<div th:replace="~{payments/orders :: orders(false)}"></div>
+</main>
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+<script th:src="@{/js/app.js}" defer></script>
+</body>
+</html>

@@ -17,6 +17,7 @@ import org.springframework.web.multipart.MultipartFile;
 @RequiredArgsConstructor
 @Transactional
 public class ListingService {
+  private final PlanService plans;
   private final RoomRepository rooms;
   private final ListingRepository listings;
   private final CategoryRepository categories;
@@ -29,6 +30,7 @@ public class ListingService {
   private final ModerationEventRepository events;
 
   public Long save(Long owner, Forms.RoomForm f, List<MultipartFile> files) {
+    if (f.getRoomId() == null) plans.checkCapacity(owner);
     var actor = access.role(owner, Role.LANDLORD);
     Room r;
     Listing l;
@@ -92,7 +94,7 @@ public class ListingService {
           }
         });
     r.setCategory(category);
-    r.setCode(f.getCode().trim());
+    if (r.getId() == null) r.setCode(nextRoomCode());
     r.setProvince(f.getProvince().trim());
     r.setWard(f.getWard().trim());
     r.setAddressLine(f.getAddressLine().trim());
@@ -104,7 +106,10 @@ public class ListingService {
     l.setTitle(f.getTitle().trim());
     l.setDescription(f.getDescription().trim());
     l.setMonthlyRent(f.getMonthlyRent());
+    if (f.getDeposit() == null || f.getDeposit().signum() < 0 || f.getDeposit().stripTrailingZeros().scale() > 0)
+      throw new BusinessException("Tiền cọc phải là số nguyên đồng không âm.");
     l.setDeposit(f.getDeposit());
+    l.setTerms(f.getTerms());
     l.setElectricityUnitPrice(f.getElectricityUnitPrice());
     l.setWaterUnitPrice(f.getWaterUnitPrice());
     l.setWaterBillingMethod(f.getWaterBillingMethod());
@@ -141,7 +146,16 @@ public class ListingService {
     return r.getId();
   }
 
+  private String nextRoomCode() {
+    String code;
+    do {
+      code = String.format(Locale.ROOT, "PT-%06d", rooms.nextRoomCodeNumber());
+    } while (rooms.existsByCodeIgnoreCase(code));
+    return code;
+  }
+
   public void action(Long roomId, Long owner, String action) {
+    if ("restore".equals(action)) plans.checkCapacity(owner);
     var r = rooms.lock(roomId).orElseThrow(AccessService::missing);
     access.owner(r, owner);
     var l = listings.findByRoomId(roomId).orElseThrow();

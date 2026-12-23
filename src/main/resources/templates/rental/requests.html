@@ -25,6 +25,7 @@
 </p>
 <p th:text="${'Ngày dự kiến: ' + r.requestedMoveIn + ' · Giá đã xem: ' + r.rent + ' ₫/tháng'}">
 </p>
+<p th:if="${r.deposit > 0}"><a th:href="${owner} ? @{/landlord/deposits} : @{/tenant/deposits}" th:text="${'Theo dõi cọc · ' + @labels.money(r.deposit)}"></a></p>
 <p class="prewrap muted" th:text="${r.message}">
 </p>
 <p class="notice" th:if="${r.reason}" th:text="${r.reason}">
@@ -45,7 +46,7 @@
 <button class="secondary">Hủy yêu cầu</button>
 </form>
 </div>
-<p class="muted" th:if="${!owner and r.status=='ACCEPTED'}">Phòng đã được giữ. Liên hệ chủ trọ nếu cần hủy giữ trước khi nhận phòng.</p>
+<p class="muted" th:if="${!owner and r.status=='ACCEPTED'}">Xem hồ sơ thuê và kiểm tra thời hạn trong mục Tiền cọc nếu có.</p>
 </article>
 </main>
 <footer th:replace="~{fragments/layout :: footer}">

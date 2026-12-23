@@ -1,0 +1,65 @@
+<th:block xmlns:th="http://www.thymeleaf.org" th:fragment="periods(chart, firstLabel, secondLabel, money)">
+  <p class="muted" th:if="${chart.max().signum() == 0}">Chưa phát sinh dữ liệu trong kỳ này.</p>
+  <th:block th:unless="${chart.max().signum() == 0}" th:with="scale=${chart.max()}">
+    <ul class="report-legend">
+      <li class="report-key-first" th:text="${firstLabel}"></li>
+      <li class="report-key-second" th:text="${secondLabel}"></li>
+    </ul>
+    <div class="report-chart">
+      <div class="report-axis" aria-hidden="true">
+        <span th:text="${money ? @labels.money(scale) : scale}"></span>
+        <span>0</span>
+      </div>
+      <div class="report-plot-scroll">
+        <ol class="report-columns" th:classappend="${chart.stacked ? 'report-stacked' : ''}"
+            th:style="|--periods: ${chart.points.size()}|">
+          <li th:each="point : ${chart.points}"
+              th:with="first=${money ? @labels.money(point.first) : point.first}, second=${money ? @labels.money(point.second) : point.second}">
+            <div class="report-bars" role="img" tabindex="0"
+                 th:aria-label="|${point.period} · ${firstLabel}: ${first} · ${secondLabel}: ${second}|"
+                 th:title="|${point.period} · ${firstLabel}: ${first} · ${secondLabel}: ${second}|">
+              <span class="report-bar-first" aria-hidden="true"
+                    th:style="|--bar-size: ${100.0 * point.first / scale}%|"></span>
+              <span class="report-bar-second" aria-hidden="true"
+                    th:style="|--bar-size: ${100.0 * point.second / scale}%|"></span>
+            </div>
+            <span class="report-tick" th:text="${point.label}"></span>
+          </li>
+        </ol>
+      </div>
+    </div>
+    <details class="report-data">
+      <summary>Xem số liệu</summary>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">Kỳ</th><th scope="col" th:text="${firstLabel}"></th><th scope="col" th:text="${secondLabel}"></th></tr></thead>
+          <tbody>
+            <tr th:each="point : ${chart.points}">
+              <th scope="row" th:text="${point.period}"></th>
+              <td th:text="${money ? @labels.money(point.first) : point.first}"></td>
+              <td th:text="${money ? @labels.money(point.second) : point.second}"></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </details>
+  </th:block>
+</th:block>
+
+<th:block xmlns:th="http://www.thymeleaf.org" th:fragment="queue(chart, bank)">
+  <p class="muted" th:if="${chart.total == 0}">Hiện không có hồ sơ chờ xử lý.</p>
+  <ul class="report-queue" th:if="${chart.total > 0}">
+    <li th:each="item : ${chart.counts}">
+      <a class="report-queue-link"
+         th:href="${bank} ? @{/admin/services(bankAge=${item.age},orderStatus=${orderFilter.status()},orderFrom=${orderFilter.orderFrom},orderTo=${orderFilter.orderTo})} + '#bank-queue' : @{/admin/listings(waitAge=${item.age})}"
+         th:aria-current="${bank and bankAge == item.age ? 'true' : null}">
+        <span th:text="${item.age.label()}"></span>
+        <strong th:text="${item.value}"></strong>
+        <span class="report-queue-track" aria-hidden="true">
+          <span th:classappend="${item.age.name() == 'OVER_THREE_DAYS' ? 'report-bar-overdue' : ''}"
+                th:style="|--bar-size: ${100.0 * item.value / chart.max}%|"></span>
+        </span>
+      </a>
+    </li>
+  </ul>
+</th:block>

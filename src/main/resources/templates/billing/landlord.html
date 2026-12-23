@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head}"></head>
+<body>
+<header th:replace="~{fragments/layout :: header}"></header>
+<main class="container">
+  <div th:replace="~{fragments/layout :: notices}"></div>
+  <div class="page-heading">
+    <p class="eyebrow">THU TIỀN THUÊ</p>
+    <h1>Bảng kê tiền thuê</h1>
+    <p class="muted">Tạo bản nháp theo kỳ tháng, rà soát chỉ số và khoản tiền, rồi phát hành cho người thuê.</p>
+  </div>
+  <h2>Tạo bảng kê theo tháng</h2>
+  <div class="empty" th:if="${activeTenancies.isEmpty()}">Chưa có hồ sơ thuê đang hoạt động.</div>
+  <article class="panel" th:unless="${activeTenancies.isEmpty()}">
+    <form th:action="@{/landlord/billing/drafts}" method="post"
+          th:data-reading-url="@{/landlord/billing/reading-suggestion}" data-inherit-mode>
+      <div class="form-grid">
+        <div data-billing-search hidden>
+          <label>Tìm phòng hoặc người thuê
+            <input type="search" placeholder="Mã phòng, tên phòng hoặc người thuê">
+          </label>
+        </div>
+        <label>Phòng đang thuê
+          <select name="tenancyId" required>
+            <option value="">Chọn phòng</option>
+            <option th:each="t : ${activeTenancies}" th:value="${t.id}"
+                    th:text="${t.roomCode + ' · ' + t.title + ' · ' + t.tenantName}"
+                    th:data-address="${t.address}" th:data-rent="${t.rent}"
+                    th:data-water-method="${t.waterMethod}"></option>
+          </select>
+        </label>
+      </div>
+      <p class="muted" data-billing-search-status role="status" hidden></p>
+      <details class="billing-room-menu" data-billing-room-menu hidden>
+        <summary>Danh sách phòng đang thuê</summary>
+        <ul class="billing-room-list" role="list">
+          <li th:each="t : ${activeTenancies}" th:data-billing-room="${t.id}">
+            <div>
+              <strong th:text="${t.roomCode + ' · ' + t.title}"></strong>
+              <div class="muted" th:text="${t.tenantName}"></div>
+            </div>
+            <button type="button" class="secondary small"
+                    th:aria-label="${'Tạo hóa đơn cho phòng ' + t.roomCode}">Tạo hóa đơn</button>
+          </li>
+        </ul>
+      </details>
+      <fieldset class="billing-draft-fields" data-billing-fields>
+        <p class="muted" data-billing-room-details hidden></p>
+        <div class="form-grid">
+          <label>Kỳ tháng<input type="month" name="period" th:value="${defaultPeriod}" required></label>
+          <label>Kỳ thu
+            <select name="advanceBilling">
+              <option value="false">Thu cùng kỳ</option>
+              <option value="true">Thu tiền phòng đầu tháng</option>
+            </select>
+          </label>
+          <label>Điện đầu kỳ (kWh)<input type="number" name="electricityStart" min="0" step="0.001"></label>
+          <label>Điện cuối kỳ (kWh)<input type="number" name="electricityEnd" min="0" step="0.001" required></label>
+          <label>Nước đầu kỳ (m³)<input type="number" name="waterStart" min="0" step="0.001" required></label>
+          <label>Nước cuối kỳ (m³)<input type="number" name="waterEnd" min="0" step="0.001" required></label>
+          <label>Hạn thanh toán tùy chọn<input type="date" name="requestedDueDate"></label>
+          <div data-billing-water-person>
+            <label>Số người nếu tính nước theo người
+              <input type="number" name="waterPersonCount" min="1" max="100" value="1" required>
+            </label>
+          </div>
+        </div>
+        <p class="muted" data-reading-status aria-live="polite"></p>
+        <button>Tạo bản nháp</button>
+      </fieldset>
+    </form>
+  </article>
+
+  <section th:if="${!closingTenancies.isEmpty()}">
+    <h2>Điện nước khi trả phòng</h2>
+    <article class="panel" th:each="t : ${closingTenancies}">
+      <h3 th:text="${t.title + ' · ' + t.tenantName + ' · Chỉ số kỳ ' + t.meterPeriod}"></h3>
+      <form th:action="@{/landlord/billing/closing-drafts}" method="post">
+        <input type="hidden" name="tenancyId" th:value="${t.id}">
+        <input type="hidden" name="period" th:value="${t.meterPeriod}">
+        <div class="grid">
+          <label>Điện đầu kỳ (kWh)<input type="number" name="electricityStart" min="0" step="0.001" th:value="${t.electricityStart}" required></label>
+          <label>Điện lúc trả phòng (kWh)<input type="number" name="electricityEnd" min="0" step="0.001" required></label>
+          <label>Nước đầu kỳ (m³)<input type="number" name="waterStart" min="0" step="0.001" th:value="${t.waterStart}" required></label>
+          <label>Nước lúc trả phòng (m³)<input type="number" name="waterEnd" min="0" step="0.001" required></label>
+        </div>
+        <button>Tạo bảng kê điện nước cuối kỳ</button>
+      </form>
+    </article>
+  </section>
+
+  <h2>Bảng kê theo phòng và kỳ</h2>
+  <form class="grid" method="get" th:action="@{/landlord/billing}">
+    <label>Phòng
+      <select name="roomId">
+        <option value="">Tất cả phòng</option>
+        <option th:each="room : ${billingRooms}" th:value="${room.id}" th:text="${room.label}"
+                th:selected="${roomIdFilter != null and roomIdFilter == room.id}"></option>
+      </select>
+    </label>
+    <label>Kỳ tháng<input type="month" name="period" th:value="${periodFilter}"></label>
+    <label>Trạng thái
+      <select name="status">
+        <option value="" th:selected="${statusFilter == null or statusFilter == ''}">Tất cả</option>
+        <option value="PAID" th:selected="${statusFilter == 'PAID'}">Đã thanh toán</option>
+        <option value="UNPAID" th:selected="${statusFilter == 'UNPAID'}">Chưa thanh toán</option>
+        <option value="OVERDUE" th:selected="${statusFilter == 'OVERDUE'}">Quá hạn</option>
+        <option value="DRAFT" th:selected="${statusFilter == 'DRAFT'}">Bản nháp</option>
+      </select>
+    </label>
+    <div class="actions"><button>Lọc bảng kê</button><a class="button secondary" th:href="@{/landlord/billing}">Xóa lọc</a></div>
+  </form>
+  <div class="empty" th:if="${statements.isEmpty()}">Chưa có bảng kê.</div>
+  <article class="panel" th:each="s : ${statements}">
+    <div class="section-heading">
+      <h3 th:text="${s.title + ' · ' + s.period}"></h3>
+      <span class="badge" th:text="${@labels.get(s.status)}"></span>
+    </div>
+    <p th:text="${'Người thuê: ' + s.tenantName + ' · Tổng: ' + s.totalAmount + ' ₫'}"></p>
+    <p class="muted" th:if="${s.dueDate != null}" th:text="${'Hạn thanh toán: ' + s.dueDate}"></p>
+    <a class="button secondary" th:href="@{/landlord/billing/{id}(id=${s.id})}">Mở bảng kê</a>
+  </article>
+  <p class="muted">Bảng kê trong ứng dụng là chứng từ nội bộ, không phải hóa đơn VAT. Hạn mặc định là ngày 5 tháng sau khi thu cùng kỳ và ngày 5 tháng hiện tại khi thu tiền phòng đầu tháng.</p>
+</main>
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+<script th:src="@{/js/app.js}" defer></script>
+</body>
+</html>
