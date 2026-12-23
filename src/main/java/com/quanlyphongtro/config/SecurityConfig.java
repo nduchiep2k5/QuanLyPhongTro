@@ -49,7 +49,8 @@ public class SecurityConfig {
   @Bean
   SecurityFilterChain security(
       HttpSecurity http, AccountRepository accounts, SessionRegistry registry) throws Exception {
-    http.authorizeHttpRequests(
+    http.csrf(c -> c.ignoringRequestMatchers("/sepay/webhook/*"))
+        .authorizeHttpRequests(
             a ->
                 a.requestMatchers(
                         "/",
@@ -64,6 +65,7 @@ public class SecurityConfig {
                         "/api/geocoding/locations",
                         "/error")
                     .permitAll()
+                    .requestMatchers(HttpMethod.POST, "/sepay/webhook/*").permitAll()
                     .requestMatchers(HttpMethod.GET, "/vnpay/ipn")
                     .permitAll()
                     .requestMatchers("/admin/**")

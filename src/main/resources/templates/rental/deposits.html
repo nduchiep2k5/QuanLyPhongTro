@@ -64,6 +64,10 @@
         <form th:if="${owner and !d.pending}" method="post" th:action="@{/landlord/deposits/{id}/cash(id=${d.id})}" data-confirm="Bạn đã nhận đủ tiền cọc trực tiếp?">
           <button>Xác nhận đã thu trực tiếp</button>
         </form>
+        <a class="button secondary" th:if="${owner}" th:href="@{/landlord/transfers}">Đối soát VietQR</a>
+        <form th:if="${!owner and !d.pending}" method="post" th:action="@{/tenant/transfers/deposit/{id}(id=${d.id})}">
+          <button>Trả cọc bằng VietQR</button>
+        </form>
         <form th:if="${!owner and !d.pending and vnpayEnabled}" method="post" th:action="@{/tenant/deposits/{id}/vnpay(id=${d.id})}" data-confirm="Tiếp tục thanh toán tiền cọc qua VNPAY?">
           <button>Trả cọc qua VNPAY Sandbox</button>
         </form>

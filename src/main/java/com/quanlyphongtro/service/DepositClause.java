@@ -16,7 +16,7 @@ final class DepositClause {
     return "TIỀN CỌC ĐÃ XÁC NHẬN #" + d.getId()
         + "\nTiền đặt cọc: " + amount + " (" + amountInWords(d) + " đồng)"
         + "\nĐã thanh toán: " + amount + " ngày " + DepositService.time(d.getPaidAt())
-        + " (giờ Việt Nam) qua " + (d.getMethod() == PaymentMethod.CASH ? "thanh toán trực tiếp" : "VNPAY")
+        + " (giờ Việt Nam) qua " + (d.getMethod() == PaymentMethod.CASH ? "thanh toán trực tiếp" : d.getMethod().name())
         + "\nHoàn trả: " + terms.getRefundTerms().replace("\r\n", "\n").replace('\r', '\n')
         + "\nKhấu trừ: " + terms.getDeductionTerms().replace("\r\n", "\n").replace('\r', '\n')
         + "\nThời hạn hoàn trả: " + terms.getRefundDays() + " ngày kể từ khi kết thúc thuê hoặc hủy giữ phòng.";

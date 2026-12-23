@@ -1036,3 +1036,11 @@ h1 {
   grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr));
 }
 .deposit-totals strong { display:block; font-size:1.2rem; overflow-wrap:anywhere }
+
+.commerce { overflow-wrap:anywhere }
+.commerce .panel { margin-bottom:1rem }
+.commerce summary { cursor:pointer; font-weight:600; margin:1rem 0 }
+.commerce form button { margin-top:.75rem }
+.commerce .vietqr { width:min(100%,360px); height:auto }
+.commerce .offers { display:grid; gap:1rem; grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr)) }
+.commerce .offers .panel { display:flex; flex-direction:column; justify-content:space-between }

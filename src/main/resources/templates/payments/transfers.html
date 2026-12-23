@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head}"></head>
+<body>
+<header th:replace="~{fragments/layout :: header}"></header>
+<main class="container commerce">
+<div th:replace="~{fragments/layout :: notices}"></div>
+<div class="page-heading"><p class="eyebrow">VIETQR</p><h1 th:text="${owner ? 'Tài khoản và đối soát' : 'Lịch sử chuyển khoản'}"></h1></div>
+<th:block th:if="${owner}">
+  <section class="panel">
+    <h2>Tài khoản nhận tiền</h2>
+    <p>Tài khoản mặc định áp dụng cho mã mới. Mã đã cấp giữ nguyên người nhận.</p>
+    <p class="muted" th:text="${autoMatch ? 'Gói hỗ trợ tự động đối soát khi đã kết nối SePay.' : 'Đối chiếu thủ công bằng sao kê. Gói Chuyên nghiệp và Doanh nghiệp hỗ trợ SePay.'}"></p>
+    <article th:each="b : ${accounts}">
+      <h3 th:text="${'#' + b.id + ' · ' + b.bank + ' · ' + b.accountNumber + ' · ' + b.holder}"></h3>
+      <span class="badge" th:text="${b.preferred ? 'Mặc định' : @labels.get(b.state)}"></span>
+      <p th:text="${b.reviewNote}"></p>
+      <form th:if="${!b.preferred and b.state=='VERIFIED'}" method="post" th:action="@{/landlord/transfers/accounts/{id}/prefer(id=${b.id})}" data-confirm="Dùng tài khoản này cho mã mới?">
+        <label>Mật khẩu xác nhận<input type="password" name="password" autocomplete="current-password" required></label>
+        <button>Đặt mặc định</button>
+      </form>
+    </article>
+    <details><summary>Thêm tài khoản</summary>
+      <form th:action="@{/landlord/transfers/accounts}" method="post" data-confirm="Gửi tài khoản để đối chiếu?">
+        <div class="form-grid">
+          <label>Ngân hàng<select name="bank"><option th:each="b : ${banks}" th:text="${b}"></option></select></label>
+          <label>Số tài khoản<input name="number" inputmode="numeric" pattern="[0-9]{4,19}" required></label>
+          <label>Tên thụ hưởng theo ngân hàng<input name="holder" maxlength="100" required></label>
+          <label>Mật khẩu tài khoản Trọ Việt<input type="password" name="password" autocomplete="current-password" required></label>
+        </div>
+        <button>Gửi xác minh</button>
+      </form>
+    </details>
+  </section>
+  <section class="panel" th:if="${!receipts.isEmpty()}">
+    <h2>Tiền báo có qua SePay</h2>
+    <article th:each="r : ${receipts}">
+      <p th:text="${'QR #' + r.transferId + ' · ' + r.providerKey + ' · ' + @labels.money(r.amount) + ' · ' + @labels.get(r.outcome)}"></p>
+      <p th:text="${r.resolution}"></p>
+      <form th:if="${r.outcome != 'MATCHED' and r.resolvedAt == null}" method="post" th:action="@{/landlord/transfers/{id}/resolve(id=${r.id})}" data-confirm="Đã xử lý thực tế? Ghi chú này không tự thu hoặc hoàn tiền.">
+        <label>Biên nhận hoàn hoặc kết quả đối soát<input name="note" required maxlength="255"></label><button>Ghi chú đã xử lý</button>
+      </form>
+    </article>
+  </section>
+</th:block>
+<p class="empty" th:if="${history.isEmpty()}">Chưa có mã chuyển khoản.</p>
+<article class="panel" th:each="d : ${history}" th:with="t=${d.transfer}">
+  <div class="section-heading">
+    <h2 th:text="${'QR #' + t.id + ' · ' + (t.depositId != null ? 'Cọc #' + t.depositId : 'Bảng kê #' + t.statementId)}"></h2>
+    <span class="badge" th:text="${t.confirmedAt != null ? 'Đã thu' : (!d.open ? 'Đã đóng' : (t.reportedAt == null ? 'Đã cấp mã' : 'Đã báo chuyển, chờ đối soát'))}"></span>
+  </div>
+  <p th:text="${@labels.money(t.amount) + ' · ' + d.bank.bank + ' · ' + d.bank.accountNumber}"></p>
+  <p th:text="${'Nội dung ' + t.reference + ' · ' + @labels.time(t.createdAt)}"></p>
+  <p th:if="${t.confirmedAt != null}" th:text="${'Đã thu ' + @labels.time(t.confirmedAt) + ' · ' + t.bankReference}"></p>
+  <a th:unless="${owner}" th:href="@{/tenant/transfers/{id}(id=${t.id})}">Xem giao dịch</a>
+  <form th:if="${owner and d.open}" method="post" th:action="@{/landlord/transfers/{id}/confirm(id=${t.id})}" data-confirm="Bạn đã kiểm tra sao kê và nhận đủ số tiền đúng nội dung?">
+    <label>Mã giao dịch trên sao kê<input name="bankRef" minlength="3" maxlength="64" required></label>
+    <button>Xác nhận đã nhận đủ</button>
+  </form>
+</article>
+</main>
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+<script th:src="@{/js/app.js}" defer></script>
+</body>
+</html>

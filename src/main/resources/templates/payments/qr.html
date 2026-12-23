@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head}"></head>
+<body>
+<header th:replace="~{fragments/layout :: header}"></header>
+<main class="container commerce">
+<div th:replace="~{fragments/layout :: notices}"></div>
+<article class="panel" th:with="t=${d.transfer},b=${d.bank}">
+  <p class="eyebrow">CHUYỂN KHOẢN CHO CHỦ TRỌ</p>
+  <h1 th:text="${t.depositId != null ? 'Tiền cọc #' + t.depositId : 'Bảng kê #' + t.statementId}"></h1>
+  <div class="form-grid">
+    <div>
+      <h2 th:text="${@labels.money(t.amount)}"></h2>
+      <p th:text="${b.bank + ' · ' + b.accountNumber}"></p>
+      <strong th:text="${b.holder}"></strong>
+      <p>Nội dung chuyển khoản</p>
+      <code th:text="${t.reference}"></code>
+      <p th:if="${d.due != null}" th:text="${'Hạn trả cọc ' + d.due}"></p>
+      <p th:if="${t.confirmedAt != null}" class="notice">Đã xác nhận thanh toán.</p>
+      <p th:if="${!d.open and t.confirmedAt == null}" class="notice">Yêu cầu đã đóng. Nếu đã chuyển tiền, liên hệ chủ trọ để đối soát.</p>
+      <p th:if="${d.open and t.reportedAt != null}" class="notice">Đã báo cho chủ trọ. Chờ xác nhận và không chuyển thêm tiền.</p>
+      <form th:if="${d.open and t.reportedAt == null}" method="post" th:action="@{/tenant/transfers/{id}/report(id=${t.id})}" data-confirm="Bạn đã chuyển tiền và muốn báo chủ trọ kiểm tra?">
+        <button>Tôi đã chuyển khoản</button>
+      </form>
+      <p><a th:href="@{/tenant/transfers}">Lịch sử chuyển khoản</a></p>
+    </div>
+    <div th:if="${d.open and t.reportedAt == null}">
+      <img class="vietqr" th:src="@{/tenant/transfers/{id}/qr.png(id=${t.id})}" alt="VietQR chuyển tiền trực tiếp">
+      <p>Kiểm tra đúng tên người nhận trên ứng dụng ngân hàng. Giữ nguyên nội dung và số tiền. Mã đã tải có thể vẫn chuyển tiền được sau khi hết hạn.</p>
+      <a download="vietqr.png" th:href="@{/tenant/transfers/{id}/qr.png(id=${t.id})}">Tải mã QR</a>
+    </div>
+  </div>
+</article>
+</main>
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+<script th:src="@{/js/app.js}" defer></script>
+</body>
+</html>

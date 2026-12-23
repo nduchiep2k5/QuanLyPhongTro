@@ -151,6 +151,26 @@ public class DepositService {
     saveAndNotify(paid(d, PaymentMethod.CASH, clock.instant()));
   }
 
+  RentalDeposit forQr(Long id, Long tenantId) {
+    var d = locked(id);
+    tenant(d, tenantId);
+    payable(d);
+    return d;
+  }
+
+  boolean confirmQr(BankTransfer transfer, boolean manual) {
+    var d = locked(transfer.getDepositId());
+    if (d.getStatus() != PENDING_PAYMENT || !clock.instant().isBefore(d.getDueAt())
+        || d.getAmount().compareTo(transfer.getAmount()) != 0
+        || !d.getRoom().getLandlord().getId().equals(transfer.getOwnerId())
+        || !d.getRequest().getTenant().getId().equals(transfer.getTenantId())) return false;
+    var event = paid(d, PaymentMethod.VIETQR, clock.instant());
+    event.setDetail(event.getDetail() + " · " + transfer.getReference());
+    if (manual) event.setActor(d.getRoom().getLandlord());
+    saveAndNotify(event);
+    return true;
+  }
+
   DepositEvent checkout(Long id, Long tenantId) {
     var d = locked(id);
     var actor = tenant(d, tenantId);
@@ -169,7 +189,7 @@ public class DepositService {
     d.setHoldUntil(clock.instant().plus(Duration.ofDays(d.getTerms().getHoldDays())));
     boolean cash = method == PaymentMethod.CASH;
     return event(d, cash ? d.getRoom().getLandlord() : null, method.name(),
-        "Đã nhận cọc " + (cash ? "trực tiếp" : "qua VNPAY") + ". Ký trước " + time(d.getHoldUntil()),
+        "Đã nhận cọc " + (cash ? "trực tiếp" : "qua " + method.name()) + ". Ký trước " + time(d.getHoldUntil()),
         d.getAmount());
   }
 
