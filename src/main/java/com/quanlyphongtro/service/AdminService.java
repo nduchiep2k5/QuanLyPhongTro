@@ -27,6 +27,7 @@ public class AdminService {
   private final AccessService access;
   private final ViewMapper mapper;
   private final RentalService rentals;
+  private final DepositService deposits;
   private final AuthService auth;
 
   public void accountStatus(Long target, Long admin, boolean ban) {
@@ -64,6 +65,7 @@ public class AdminService {
                 q.setProcessedAt(Instant.now());
                 q.setProcessedBy(accounts.findById(admin).orElseThrow());
                 q.setDecisionReason("Tài khoản người tìm thuê đã bị khóa");
+                deposits.decided(q, q.getProcessedBy(), null);
               });
     a.setStatus(ban ? AccountStatus.BANNED : AccountStatus.ACTIVE);
     if (ban) auth.expire(a.getEmail());

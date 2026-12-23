@@ -17,6 +17,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 public class RentalService {
   private final RoomRepository rooms;
+  private final DepositService deposits;
+  private final RentalDepositRepository depositRecords;
   private final ListingRepository listings;
   private final RentalRequestRepository requests;
   private final TenancyRepository tenancies;
@@ -51,6 +53,7 @@ public class RentalService {
     q.setDepositSnapshot(l.getDeposit());
     q.setTitleSnapshot(l.getTitle());
     requests.save(q);
+    deposits.requested(q);
   }
 
   public void cancel(Long requestId, Long actor) {
@@ -99,6 +102,7 @@ public class RentalService {
     tenancies.save(t);
     room.setStatus(RoomStatus.RESERVED);
     decide(q, RequestStatus.ACCEPTED, actor, "Chủ trọ chấp nhận");
+    deposits.decided(q, actor, t);
     requests.findByListingRoomIdAndStatus(roomId, RequestStatus.PENDING).stream()
         .filter(other -> !other.getId().equals(q.getId()))
         .forEach(
@@ -119,6 +123,8 @@ public class RentalService {
     access.owner(room, owner);
     switch (action) {
       case "receive" -> {
+        if (depositRecords.findByTenancyId(tenancyId).isPresent())
+          throw new BusinessException("Phòng có cọc chuyển sang đang thuê khi hai bên ký hợp đồng.");
         if (t.getStatus() != TenancyStatus.PENDING_MOVE_IN)
           throw new BusinessException("Hồ sơ không chờ nhận phòng.");
         if (date == null || date.isAfter(today()) || date.isBefore(t.getPlannedStartDate()))
@@ -131,6 +137,10 @@ public class RentalService {
         if (t.getStatus() != TenancyStatus.PENDING_MOVE_IN)
           throw new BusinessException("Chỉ hủy giữ trước nhận phòng.");
         checkReason(reason);
+        if (depositRecords.findByTenancyId(tenancyId).isPresent()) {
+          deposits.closeTenancy(t, action, reason);
+          return;
+        }
         t.setStatus(TenancyStatus.CANCELLED);
         t.setClosureReason(reason);
         room.setStatus(RoomStatus.AVAILABLE);
@@ -145,6 +155,7 @@ public class RentalService {
         t.setEndDate(date);
         t.setClosureReason(reason);
         t.setStatus(TenancyStatus.COMPLETED);
+        deposits.closeTenancy(t, action, reason);
         room.setStatus(maintenance ? RoomStatus.MAINTENANCE : RoomStatus.AVAILABLE);
         listings.findByRoomId(roomId).orElseThrow().setVisible(false);
       }
@@ -173,6 +184,7 @@ public class RentalService {
     q.setProcessedAt(Instant.now());
     q.setProcessedBy(actor);
     q.setDecisionReason(reason);
+    if (s != RequestStatus.ACCEPTED) deposits.decided(q, actor, null);
   }
 
   @Transactional(readOnly = true)

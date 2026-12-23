@@ -41,6 +41,7 @@ public class VnPayPaymentService {
   private final AccessService access;
   private final VnPayProperties properties;
   private final Clock clock;
+  private final DepositService deposits;
 
   @Value("${app.base-url:http://localhost:8080}")
   private String baseUrl;
@@ -100,6 +101,21 @@ public class VnPayPaymentService {
     attempt.setExpiresAt(now.plusSeconds(15 * 60));
     attempts.saveAndFlush(attempt);
 
+    return checkout(reference, vnpAmount, orderInfo(statement), "/tenant/billing/vnpay-return",
+        remoteAddress, now, attempt.getExpiresAt());
+  }
+
+  @Transactional
+  public String startDeposit(Long id, Long tenantId, String remoteAddress) {
+    requireEnabled();
+    var attempt = deposits.checkout(id, tenantId);
+    return checkout(attempt.getReference(), toVnPayAmount(attempt.getAmount()),
+        "Dat coc phong " + id, "/tenant/deposits", remoteAddress,
+        attempt.getCreatedAt(), attempt.getExpiresAt());
+  }
+
+  private String checkout(String reference, long vnpAmount, String order, String returnPath,
+      String remoteAddress, Instant now, Instant expiry) {
     Map<String, String> parameters = new LinkedHashMap<>();
     parameters.put("vnp_Version", "2.1.0");
     parameters.put("vnp_Command", "pay");
@@ -107,13 +123,13 @@ public class VnPayPaymentService {
     parameters.put("vnp_Amount", Long.toString(vnpAmount));
     parameters.put("vnp_CurrCode", "VND");
     parameters.put("vnp_TxnRef", reference);
-    parameters.put("vnp_OrderInfo", orderInfo(statement));
+    parameters.put("vnp_OrderInfo", order);
     parameters.put("vnp_OrderType", "other");
     parameters.put("vnp_Locale", "vn");
-    parameters.put("vnp_ReturnUrl", absoluteUrl("/tenant/billing/vnpay-return"));
+    parameters.put("vnp_ReturnUrl", absoluteUrl(returnPath));
     parameters.put("vnp_IpAddr", normalizeIp(remoteAddress));
     parameters.put("vnp_CreateDate", VNPAY_DATE.format(LocalDateTime.ofInstant(now, ZONE)));
-    parameters.put("vnp_ExpireDate", VNPAY_DATE.format(LocalDateTime.ofInstant(now.plusSeconds(15 * 60), ZONE)));
+    parameters.put("vnp_ExpireDate", VNPAY_DATE.format(LocalDateTime.ofInstant(expiry, ZONE)));
     String signedData = VnPaySignature.canonical(parameters);
     String signature = VnPaySignature.sign(parameters, properties.getHashSecret());
     return SANDBOX_URL + "?" + signedData + "&vnp_SecureHash=" + signature;
@@ -129,6 +145,15 @@ public class VnPayPaymentService {
 
     String reference = data.get("vnp_TxnRef");
     if (reference == null || reference.isBlank()) return new IpnResponse("01", "Order not found");
+    if (reference.startsWith("DC")) {
+      Instant paidAt;
+      try {
+        paidAt = paymentTime(data.get("vnp_PayDate"), clock.instant());
+      } catch (DateTimeParseException ex) {
+        return new IpnResponse("99", "Invalid payment date");
+      }
+      return deposits.ipn(reference, data, paidAt);
+    }
     VnPayPaymentAttempt found = attempts.findByReference(reference).orElse(null);
     if (found == null) return new IpnResponse("01", "Order not found");
 
