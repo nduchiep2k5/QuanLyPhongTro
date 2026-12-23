@@ -4,6 +4,12 @@
 
 ## 1. Tình trạng bản bàn giao
 
+**V10 · [Thanh toán và dịch vụ website](docs/DICH_VU.md)**
+
+- Chủ trọ đăng ký tài khoản tại **Ngân hàng**, quản trị viên đối chiếu tại **Dịch vụ & ngân hàng**. Người thuê mở VietQR trong mục cọc hoặc bảng kê. Tiền chuyển trực tiếp cho chủ trọ. Mã QR có thể dùng chuyển tiền thật, kể cả khi website đang dùng VNPAY Sandbox.
+- Mua gói, gia hạn và quảng bá trong **Dịch vụ**. VNPAY Sandbox xử lý phí website. Số liệu quản trị là số liệu thử nghiệm.
+- Sao lưu trước khi áp dụng Flyway V10. Xem [hướng dẫn cấu hình và kiểm thử](docs/DICH_VU.md) trước khi dùng tài khoản ngân hàng.
+
 Đã xây dựng các luồng UC01–UC16: tài khoản, hồ sơ, tìm kiếm/chi tiết, yêu thích, yêu cầu thuê, bài đăng/kiểm duyệt, hồ sơ thuê, bảng kê tiền thuê theo tháng, đánh giá, tài khoản quản trị, danh mục và thống kê CSV. Nhánh `feature/rental-deposit` bổ sung đặt cọc, quyết toán và xuất hợp đồng PDF. Bản này đã chạy Maven verify trên JDK 21 và kiểm thử tích hợp PostgreSQL 18.6 trong môi trường riêng. Xem [hướng dẫn và kết quả kiểm thử tiền cọc](docs/DAT_COC.md).
 
 H2 chỉ có scope test, không phải database vận hành và không được đóng gói trong JAR. Không tuyên bố bộ test H2 thay thế các partial unique index hoặc hành vi khóa của PostgreSQL.
@@ -96,9 +102,9 @@ Chủ trọ có thể nhập vĩ độ và kinh độ lấy từ bản đồ tro
 
 ### Tiền cọc phòng
 
-Chủ trọ đặt số tiền, thời hạn và điều khoản tại biểu mẫu phòng. Nhập 0 ₫ để tiếp tục luồng thuê cũ. Với tin có cọc dương, yêu cầu thuê mới đồng thời là yêu cầu cọc. Mở **Tiền cọc** trên thanh điều hướng để duyệt, theo dõi hạn, thanh toán hoặc quyết toán. Người thuê có thể trả trực tiếp hoặc dùng VNPAY Sandbox nếu đã cấu hình. Khi cả hai ký, phòng chuyển sang đang thuê.
+Chủ trọ đặt số tiền, thời hạn và điều khoản tại biểu mẫu phòng. Nhập 0 ₫ để tiếp tục luồng thuê cũ. Với tin có cọc dương, yêu cầu thuê mới đồng thời là yêu cầu cọc. Mở **Tiền cọc** trên thanh điều hướng để duyệt, theo dõi hạn, thanh toán hoặc quyết toán. Người thuê có thể trả trực tiếp hoặc quét VietQR của chủ trọ đã xác minh. Khi cả hai ký, phòng chuyển sang đang thuê.
 
-Trước khi chạy bản mới, kiểm tra và áp dụng Flyway V9 trên database phù hợp. Đọc [quy trình, cấu hình, xử lý tiền đến muộn và danh sách tệp](docs/DAT_COC.md). Hệ thống chỉ ghi sổ khoản hoàn sau khi chủ trọ xác nhận đã hoàn thủ công.
+Trước khi chạy bản mới, kiểm tra và áp dụng Flyway đến V10 trên database phù hợp. Đọc [quy trình, cấu hình, xử lý tiền đến muộn và danh sách tệp](docs/DAT_COC.md). Hệ thống chỉ ghi sổ khoản hoàn sau khi chủ trọ xác nhận đã hoàn thủ công.
 
 ### Bảng kê tiền thuê theo tháng
 
@@ -116,9 +122,9 @@ Migration `V6__payment_reminders.sql` tạo thông báo thanh toán, khóa duy n
 
 #### Thanh toán VNPAY Sandbox
 
-Tích hợp theo tài liệu PAY hiện hành của VNPAY (API `2.1.0`) và chỉ dùng cổng Sandbox. Khi bật `VNPAY_ENABLED=true`, cấu hình `VNPAY_TMN_CODE` và `VNPAY_HASH_SECRET` bằng thông tin merchant Sandbox; giữ secret trong môi trường chạy hoặc secret manager, không đưa vào Git. Ứng dụng tạo mã tham chiếu duy nhất, lấy số tiền từ bảng kê đã phát hành trong database, lưu lần thử trước khi chuyển người thuê sang cổng Sandbox và ký tham số bằng HMAC-SHA512. Không thu thập hoặc lưu số thẻ/OTP.
+Tích hợp theo tài liệu PAY hiện hành của VNPAY (API `2.1.0`) và chỉ dùng cổng Sandbox. Khi bật `VNPAY_ENABLED=true`, cấu hình `VNPAY_TMN_CODE` và `VNPAY_HASH_SECRET` bằng thông tin merchant Sandbox; giữ secret trong môi trường chạy hoặc secret manager, không đưa vào Git. Ứng dụng tạo mã tham chiếu duy nhất, lấy số tiền từ đơn phí dịch vụ trong database, lưu lần thử trước khi chuyển người thuê sang cổng Sandbox và ký tham số bằng HMAC-SHA512. Không thu thập hoặc lưu số thẻ/OTP.
 
-Đặt `APP_BASE_URL` thành URL HTTPS công khai của ứng dụng. Đăng ký URL IPN `${APP_BASE_URL}/vnpay/ipn` trong cấu hình merchant VNPAY Sandbox; URL return là `${APP_BASE_URL}/tenant/billing/vnpay-return`. VNPAY yêu cầu IPN dùng HTTPS và GET. Chỉ đúng GET `/vnpay/ipn` được cho phép truy cập không đăng nhập; CSRF vẫn bật cho các POST của ứng dụng. Return URL chỉ đọc và hiển thị trạng thái đã lưu, chỉ IPN hợp lệ mới xác nhận thanh toán hóa đơn.
+Đặt `APP_BASE_URL` thành URL HTTPS công khai của ứng dụng. Đăng ký URL IPN `${APP_BASE_URL}/vnpay/ipn` trong cấu hình merchant VNPAY Sandbox; URL return cho phí dịch vụ là `${APP_BASE_URL}/landlord/services`. VNPAY yêu cầu IPN dùng HTTPS và GET. GET `/vnpay/ipn` xác thực chữ ký VNPAY. POST `/sepay/webhook/{bankId}` xác thực HMAC SePay và được miễn CSRF riêng. Return URL chỉ đọc trạng thái đã lưu.
 
 Muốn thử end-to-end cần tài khoản merchant Sandbox và một IPN URL HTTPS có thể truy cập từ máy chủ VNPAY. Profile test dùng mã merchant/secret giả lập trong `application-test.properties` và không gọi cổng VNPAY thật. Migration `V7__vnpay_payment_attempts.sql` tạo bảng lần thử giao dịch và phân biệt phương thức CASH/VNPAY trên hóa đơn đã trả.
 
@@ -170,7 +176,7 @@ Nếu test PostgreSQL thất bại, giữ log `target/surefire-reports`, không 
 - Profile demo/test được tách biệt. H2 và các biến preview của môi trường kiểm thử không được đóng gói làm cấu hình vận hành.
 - Ảnh tối đa 10/phòng, 5 MB/ảnh, 20 triệu pixel; chấp nhận JPEG/PNG, chuyển thành PNG; ảnh bài ẩn/chặn chỉ chủ sở hữu và ADMIN xem được.
 - Password BCrypt, login session, CSRF, kiểm tra ownership, kiểm tra account bị khóa mỗi request; không dùng JWT vì đây là website server-render.
-- Không thu CCCD/ngân hàng, không tích hợp chữ ký số được chứng thực, chỉ ghi nhận thu trực tiếp hoặc dùng VNPAY Sandbox. Hợp đồng lưu xác nhận trong ứng dụng, không phải xác nhận pháp lý từ nhà cung cấp chữ ký số. Thống kê là hoạt động hệ thống, không phải doanh thu thực thu.
+- Có lưu ngân hàng, số tài khoản và tên thụ hưởng để tạo VietQR. Không thu mật khẩu ngân hàng, OTP hay CCCD. Hợp đồng lưu xác nhận trong ứng dụng, không phải xác nhận pháp lý từ nhà cung cấp chữ ký số. Thống kê là hoạt động hệ thống, không phải doanh thu thực thu.
 - Quy trình thuê một phòng vật lý có một người đại diện, không quản lý nhiều hợp đồng đang hoạt động hoặc nhiều đợt đặt trước cùng lúc.
 - Email đăng nhập và role chưa cho tự đổi. Avatar là trường mở rộng chưa có màn upload. Bản đồ là liên kết mở bằng tọa độ tùy chọn.
 - Kiểm thử browser hiện đã kiểm tra các luồng chính, không phải pentest hoặc kiểm thử tải. Quản lý danh sách dùng cách truy vấn đơn giản phù hợp quy mô đồ án; tối ưu khi dữ liệu lớn là bước sau.

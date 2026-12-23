@@ -1,5 +1,7 @@
 # Đặt cọc và quyết toán phòng trọ
 
+> Tài liệu lịch sử của V9. Từ V10, thanh toán mặc định là VietQR hoặc trực tiếp. VNPAY dành cho phí website. Xem [hướng dẫn V10](DICH_VU.md).
+
 Nhánh `feature/rental-deposit` dựa trên `develop` tại `2a210cb`. Chức năng dùng lại tài khoản, yêu cầu thuê, hồ sơ thuê, quyền Spring Security, VNPAY Sandbox và hợp đồng có phiên bản.
 
 ## Cách sử dụng
