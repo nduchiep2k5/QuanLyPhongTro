@@ -56,7 +56,7 @@
 <h3>Chi phí công bố</h3>
 <dl class="costs">
 <dt>Tiền cọc</dt>
-<dd th:text="${#numbers.formatDecimal(room.deposit,0,'COMMA',0,'POINT') + ' ₫'}">
+<dd th:text="${@labels.money(room.deposit)}">
 </dd>
 <dt>Điện</dt>
 <dd th:text="${room.electricityUnitPrice + ' ₫/kWh'}">

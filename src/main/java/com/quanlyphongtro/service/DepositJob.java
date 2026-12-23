@@ -7,11 +7,14 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.scheduling.annotation.Async;
+import org.springframework.scheduling.annotation.EnableAsync;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionalEventListener;
 
 @Component
+@EnableAsync
 @Slf4j
 @RequiredArgsConstructor
 public class DepositJob {
@@ -36,6 +39,7 @@ public class DepositJob {
     }
   }
 
+  @Async("applicationTaskExecutor")
   @TransactionalEventListener
   public void notifyParticipants(DepositService.Notice notice) {
     if (!"smtp".equalsIgnoreCase(mode)) return;

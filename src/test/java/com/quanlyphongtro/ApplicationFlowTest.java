@@ -1014,6 +1014,58 @@ class ApplicationFlowTest {
     assertThat(deposit(id).balance()).isZero();
   }
 
+  @Test
+  void depositRejectsStaleTermsAndSnapshotsCurrentTerms() {
+    var room = query.detail(roomId, null);
+    requireDeposit();
+    var stale = new Forms.Request();
+    stale.setListingVersion(room.version());
+    stale.setRequestedMoveIn(RentalService.today());
+    assertThatThrownBy(() -> rentals.send(roomId, tenant.getId(), stale))
+        .isInstanceOf(BusinessException.class);
+    Long first = send(tenant);
+    rentals.cancel(first, tenant.getId());
+    assertThat(depositRecords.findByRequestId(first).orElseThrow().getStatus())
+        .isEqualTo(DepositStatus.CANCELLED);
+    Long next = send(tenant);
+    rentals.decide(next, owner.getId(), false, "Đã có khách");
+    assertThat(depositRecords.findByRequestId(next).orElseThrow().getStatus())
+        .isEqualTo(DepositStatus.REJECTED);
+    tx.executeWithoutResult(s -> listings.findByRoomId(roomId).orElseThrow().getTerms().setHoldDays(4));
+    assertThat(depositRecords.findByRequestId(next).orElseThrow().getTerms().getHoldDays()).isEqualTo(7);
+  }
+
+  @Test
+  void depositCancellationWithOpenCheckoutRefundsOnlyTheLateMoney() {
+    var d = reserved();
+    Long id = d.getId();
+    var ipn = depositIpn(id, true);
+    deposits.cancel(id, tenant.getId());
+    assertThat(vnpayPayments.handleIpn(ipn).code()).isEqualTo("00");
+    assertThat(deposit(id).getStatus()).isEqualTo(DepositStatus.CANCELLED);
+    assertThat(deposit(id).balance()).isZero();
+    assertThat(deposit(id).outstandingExcess()).isEqualByComparingTo(d.getAmount());
+    assertThatThrownBy(() -> deposits.settle(id, owner.getId(), deposit(id).getVersion(),
+        "DEDUCT", d.getAmount(), "Không được trừ tiền thừa")).isInstanceOf(BusinessException.class);
+  }
+
+  @Test
+  void depositFullDeductionAndConfirmationGuard() throws Exception {
+    var d = reserved();
+    Long id = d.getId();
+    deposits.cash(id, owner.getId());
+    rentals.tenancy(d.getTenancy().getId(), owner.getId(), "cancel", null, "Hai bên hủy", false);
+    mvc.perform(post("/landlord/deposits/" + id + "/settle")
+        .with(user(owner.getEmail()).roles("LANDLORD")).with(csrf())
+        .param("version", Long.toString(deposit(id).getVersion())).param("action", "REFUND")
+        .param("reason", "Chưa xác nhận").param("amount", "1200000"))
+        .andExpect(status().isConflict());
+    assertThat(deposit(id).balance()).isEqualByComparingTo(d.getAmount());
+    deposits.settle(id, owner.getId(), deposit(id).getVersion(), "DEDUCT", d.getAmount(), "Theo biên bản");
+    assertThat(deposit(id).getStatus()).isEqualTo(DepositStatus.DEDUCTED);
+    assertThat(deposit(id).balance()).isZero();
+  }
+
   private Long issuedStatement(Account targetTenant, YearMonth period) {
     Long tenancyId = activeTenancy(roomId, targetTenant);
     Long statementId = billing.createDraft(

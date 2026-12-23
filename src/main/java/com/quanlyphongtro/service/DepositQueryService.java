@@ -25,7 +25,7 @@ public class DepositQueryService {
       BigDecimal amount, String reference, String transaction, String actor) {}
 
   public record Row(Long id, long version, Long requestId, Long tenancyId, String title, String tenant,
-      String status, DepositTerms terms, BigDecimal amount, BigDecimal balance, BigDecimal refunded,
+      LocalDate moveIn, String message, String status, DepositTerms terms, BigDecimal amount, BigDecimal balance, BigDecimal refunded,
       BigDecimal deducted, BigDecimal excess, String due, String hold, String refundDue, String paid,
       String method, boolean pending, boolean awaitingSignature, List<Entry> history) {}
 
@@ -58,7 +58,8 @@ public class DepositQueryService {
     var t = d.getTenancy();
     var history = events.findByDepositIdOrderByIdDesc(d.getId()).stream().map(this::entry).toList();
     return new Row(d.getId(), d.getVersion(), q.getId(), t == null ? null : t.getId(),
-        q.getTitleSnapshot(), q.getTenant().getFullName(), d.getStatus().name(), d.getTerms(),
+        q.getTitleSnapshot(), q.getTenant().getFullName(), q.getRequestedMoveIn(), q.getMessage(),
+        d.getStatus().name(), d.getTerms(),
         d.getAmount(), d.balance(), d.getRefunded(), d.getDeducted(), d.outstandingExcess(),
         time(d.getDueAt()), time(d.getHoldUntil()), d.getClosedAt() == null ? null :
             time(d.getClosedAt().plus(Duration.ofDays(d.getTerms().getRefundDays()))),

@@ -13,12 +13,12 @@
   <section th:if="${owner}" class="panel">
     <div class="deposit-totals">
       <div>Yêu cầu<strong th:text="${overview.rows.size()}"></strong></div>
-      <div>Đã nhận<strong th:text="${#numbers.formatDecimal(overview.received,1,'POINT',0,'COMMA') + ' ₫'}"></strong></div>
-      <div>Đang giữ<strong th:text="${#numbers.formatDecimal(overview.held,1,'POINT',0,'COMMA') + ' ₫'}"></strong></div>
-      <div>Đã hoàn<strong th:text="${#numbers.formatDecimal(overview.refunded,1,'POINT',0,'COMMA') + ' ₫'}"></strong></div>
-      <div>Đã trừ<strong th:text="${#numbers.formatDecimal(overview.deducted,1,'POINT',0,'COMMA') + ' ₫'}"></strong></div>
+      <div>Đã nhận<strong th:text="${@labels.money(overview.received)}"></strong></div>
+      <div>Đang giữ<strong th:text="${@labels.money(overview.held)}"></strong></div>
+      <div>Đã hoàn<strong th:text="${@labels.money(overview.refunded)}"></strong></div>
+      <div>Đã trừ<strong th:text="${@labels.money(overview.deducted)}"></strong></div>
     </div>
-    <p class="notice" th:if="${overview.excess > 0}" th:text="${'Đối soát riêng · Cần hoàn khoản thừa ' + overview.excess + ' ₫'}"></p>
+    <p class="notice" th:if="${overview.excess > 0}" th:text="${'Đối soát riêng · Cần hoàn khoản thừa ' + @labels.money(overview.excess)}"></p>
     <details th:if="${!overview.pending.isEmpty()}" open>
       <summary th:text="${'Chờ xử lý (' + overview.pending.size() + ')'}"></summary>
       <p th:each="p : ${overview.pending}"><a th:href="${'#coc-' + p.id}"
@@ -32,8 +32,10 @@
       <span class="badge" th:text="${@labels.get(d.status)}"></span>
     </div>
     <p th:if="${owner}" th:text="${'Người thuê · ' + d.tenant}"></p>
-    <strong th:text="${'Tiền cọc ' + #numbers.formatDecimal(d.amount,1,'POINT',0,'COMMA') + ' ₫'}"></strong>
-    <p th:if="${d.method != null}" th:text="${'Đã nhận ' + d.paid + ' · ' + @labels.get(d.method) + ' · Đã hoàn ' + d.refunded + ' ₫ · Đã trừ ' + d.deducted + ' ₫ · Còn giữ ' + d.balance + ' ₫'}"></p>
+    <p class="muted" th:text="${'Dự kiến nhận phòng ' + d.moveIn}"></p>
+    <p class="prewrap" th:if="${owner and d.status == 'PENDING_APPROVAL'}" th:text="${d.message}"></p>
+    <strong th:text="${'Tiền cọc ' + @labels.money(d.amount)}"></strong>
+    <p th:if="${d.method != null}" th:text="${'Đã nhận ' + d.paid + ' · ' + @labels.get(d.method) + ' · Đã hoàn ' + @labels.money(d.refunded) + ' · Đã trừ ' + @labels.money(d.deducted) + ' · Còn giữ ' + @labels.money(d.balance)}"></p>
     <p class="notice" th:if="${d.status == 'PENDING_PAYMENT'}" th:text="${'Thanh toán trước ' + d.due + ' để tiếp tục giữ phòng.'}"></p>
     <p class="notice" th:if="${d.awaitingSignature}" th:text="${'Hai bên cần ký hợp đồng trước ' + d.hold + '. Quá hạn sẽ giải phóng phòng và chuyển sang quyết toán.'}"></p>
     <p class="notice" th:if="${d.refundDue != null and d.balance > 0}" th:text="${'Hạn hoàn trả ' + d.refundDue}"></p>
@@ -93,7 +95,7 @@
       <summary>Thông báo và lịch sử giao dịch</summary>
       <div th:each="e : ${d.history}">
         <p class="muted" th:text="${e.date + ' · ' + e.actor}"></p>
-        <p th:text="${e.detail + (e.amount > 0 ? ' · ' + e.amount + ' ₫' : '')}"></p>
+        <p th:text="${e.detail + (e.amount > 0 ? ' · ' + @labels.money(e.amount) : '')}"></p>
         <small th:if="${e.reference != null}" th:text="${'Mã ' + e.reference + (e.transaction == null ? '' : ' · VNPAY ' + e.transaction)}"></small>
       </div>
     </details>

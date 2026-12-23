@@ -25,7 +25,7 @@
 </p>
 <p th:text="${'Ngày dự kiến: ' + r.requestedMoveIn + ' · Giá đã xem: ' + r.rent + ' ₫/tháng'}">
 </p>
-<p th:if="${r.deposit > 0}"><a th:href="${owner} ? @{/landlord/deposits} : @{/tenant/deposits}" th:text="${'Theo dõi cọc · ' + r.deposit + ' ₫'}"></a></p>
+<p th:if="${r.deposit > 0}"><a th:href="${owner} ? @{/landlord/deposits} : @{/tenant/deposits}" th:text="${'Theo dõi cọc · ' + @labels.money(r.deposit)}"></a></p>
 <p class="prewrap muted" th:text="${r.message}">
 </p>
 <p class="notice" th:if="${r.reason}" th:text="${r.reason}">

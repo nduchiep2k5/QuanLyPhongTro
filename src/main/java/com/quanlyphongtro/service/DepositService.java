@@ -97,13 +97,14 @@ public class DepositService {
     d.getRequest().setProcessedBy(actor);
     d.getRequest().setProcessedAt(clock.instant());
     d.getRequest().setDecisionReason(reason);
-    close(d, actor, status, reason);
+    close(d, actor, status, actor != null && actor.getRole() == Role.LANDLORD
+        ? "Chủ trọ hủy giữ phòng: " + reason : reason);
   }
 
   void closeTenancy(Tenancy t, String action, String reason) {
     deposits.findByTenancyId(t.getId()).ifPresent(d -> {
       if ("cancel".equals(action)) {
-        release(d, t.getRoom().getLandlord(), CANCELLED, "Chủ trọ hủy giữ phòng: " + reason);
+        release(d, t.getRoom().getLandlord(), CANCELLED, reason);
       } else {
         close(d, t.getRoom().getLandlord(), SETTLING, "Kết thúc thuê: " + reason);
       }
@@ -111,7 +112,11 @@ public class DepositService {
   }
 
   private void close(RentalDeposit d, Account actor, DepositStatus status, String detail) {
-    d.setClosedAt(clock.instant());
+    // A landlord may record a move-out after its actual date.
+    var end = d.getTenancy().getEndDate();
+    d.setClosedAt(end != null && end.isBefore(LocalDate.now(clock))
+        ? end.atTime(LocalTime.MAX).atZone(clock.getZone()).toInstant().truncatedTo(java.time.temporal.ChronoUnit.SECONDS)
+        : clock.instant());
     d.setStatus(d.getPaidAt() == null ? status : SETTLING);
     if (d.getPaidAt() != null) detail += ". Cần quyết toán số dư tiền cọc.";
     record(d, actor, d.getStatus().name(), detail, BigDecimal.ZERO);

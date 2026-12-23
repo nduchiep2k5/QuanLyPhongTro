@@ -51,6 +51,11 @@ public class Labels {
           Map.entry("HIDDEN", "Đã ẩn"),
           Map.entry("DELETED", "Đã xóa"));
 
+  public String money(java.math.BigDecimal value) {
+    return java.text.NumberFormat.getNumberInstance(java.util.Locale.forLanguageTag("vi-VN"))
+        .format(value) + " ₫";
+  }
+
   public String get(String key) {
     return labels.getOrDefault(key, key);
   }
