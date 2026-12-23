@@ -23,6 +23,9 @@ public class RentalContractService {
       "Tôi xác nhận đã đọc và đồng ý với nội dung của phiên bản hợp đồng này.";
 
   private final TenancyRepository tenancies;
+  private final RoomRepository rooms;
+  private final RentalDepositRepository deposits;
+  private final java.time.Clock clock;
   private final RentalContractRepository contracts;
   private final RentalContractVersionRepository versions;
   private final RentalContractSignatureRepository signatures;
@@ -83,6 +86,8 @@ public class RentalContractService {
   }
 
   public ContractPage createDraft(Long tenancyId, Long actorId) {
+    rooms.lock(tenancies.roomIdFor(tenancyId).orElseThrow(AccessService::missing))
+        .orElseThrow(AccessService::missing);
     var tenancy = tenancies.lockById(tenancyId).orElseThrow(AccessService::missing);
     requireOwner(tenancy, actorId);
     requireEligible(tenancy);
@@ -100,6 +105,8 @@ public class RentalContractService {
   }
 
   public ContractPage createRevision(Long tenancyId, Long actorId, String rawContent) {
+    rooms.lock(tenancies.roomIdFor(tenancyId).orElseThrow(AccessService::missing))
+        .orElseThrow(AccessService::missing);
     var tenancy = tenancies.lockById(tenancyId).orElseThrow(AccessService::missing);
     requireOwner(tenancy, actorId);
     requireEligible(tenancy);
@@ -107,6 +114,9 @@ public class RentalContractService {
     var latest = versions.findByContractIdAndVersionNumber(
         contract.getId(), contract.getCurrentVersionNumber()).orElseThrow(AccessService::missing);
     String content = normalize(rawContent);
+    var deposit = deposits.findByTenancyId(tenancyId);
+    if (deposit.isPresent() && !content.contains(DepositClause.content(deposit.get())))
+      throw new BusinessException("Giữ nguyên mục tiền cọc đã xác nhận trong phiên bản mới.");
     if (content.equals(latest.getContent()))
       return view(tenancyId, actorId, Role.LANDLORD);
     int number = contract.getCurrentVersionNumber() + 1;
@@ -118,6 +128,8 @@ public class RentalContractService {
 
   public ContractPage sign(
       Long tenancyId, Long actorId, Role routeRole, Forms.ContractSignature form) {
+    rooms.lock(tenancies.roomIdFor(tenancyId).orElseThrow(AccessService::missing))
+        .orElseThrow(AccessService::missing);
     var tenancy = tenancies.lockById(tenancyId).orElseThrow(AccessService::missing);
     participant(tenancy, actorId, routeRole);
     requireEligible(tenancy);
@@ -156,6 +168,16 @@ public class RentalContractService {
     signature.setAuthenticationMethod("PASSWORD");
     signature.setConfirmationText(CONFIRMATION);
     signatures.save(signature);
+    if (tenancy.getStatus() == TenancyStatus.PENDING_MOVE_IN
+        && deposits.findByTenancyId(tenancyId).isPresent()
+        && signatures.existsByContractVersionIdAndSignerRole(current.getId(),
+            routeRole == Role.LANDLORD ? Role.TENANT : Role.LANDLORD)) {
+      requireEligible(tenancy);
+      tenancy.setActualStartDate(tenancy.getPlannedStartDate().isAfter(RentalService.today())
+          ? tenancy.getPlannedStartDate() : RentalService.today());
+      tenancy.setStatus(TenancyStatus.ACTIVE);
+      tenancy.getRoom().setStatus(RoomStatus.OCCUPIED);
+    }
     return view(tenancyId, actorId, routeRole);
   }
 
@@ -187,8 +209,8 @@ public class RentalContractService {
           .append(event.getContentSha256()).append("; xác nhận: ")
           .append(event.getConfirmationText()).append('\n');
     return new ContractFile(
-        "hop-dong-ho-so-" + tenancyId + "-v" + versionNumber + ".txt",
-        document.toString().getBytes(StandardCharsets.UTF_8));
+        "hop-dong-ho-so-" + tenancyId + "-v" + versionNumber + ".pdf",
+        ContractPdf.render(document.toString()));
   }
 
   private VersionView versionView(RentalContractVersion version) {
@@ -233,7 +255,8 @@ public class RentalContractService {
         + "Ngày dự kiến bắt đầu thuê: " + tenancy.getPlannedStartDate() + "\n\n"
         + "GIÁ VÀ TIỀN CỌC\n"
         + "Tiền thuê: " + tenancy.getMonthlyRentSnapshot().toPlainString() + " VND/tháng\n"
-        + "Tiền đặt cọc: " + tenancy.getDepositSnapshot().toPlainString() + " VND\n\n"
+        + deposits.findByTenancyId(tenancy.getId()).map(DepositClause::content)
+            .orElse("Tiền đặt cọc: " + tenancy.getDepositSnapshot().toPlainString() + " VND") + "\n\n"
         + "ĐIỀU KHOẢN\n"
         + "1. Các bên đối chiếu thông tin phòng, ngày bắt đầu thuê, tiền thuê và tiền cọc nêu trên.\n"
         + "2. Hai bên thống nhất các chi phí, thời hạn thuê, quyền và nghĩa vụ còn lại trước khi xác nhận.\n"
@@ -281,11 +304,14 @@ public class RentalContractService {
 
   private void requireEligible(Tenancy tenancy) {
     if (!eligible(tenancy))
-      throw new BusinessException("Chỉ tạo và ký hợp đồng cho hồ sơ đã được chấp nhận, đang giữ phòng hoặc đang thuê.");
+      throw new BusinessException("Cần hồ sơ còn hiệu lực và đã thanh toán nếu phòng yêu cầu đặt cọc.");
   }
 
   private boolean eligible(Tenancy tenancy) {
-    return tenancy.getRequest().getStatus() == RequestStatus.ACCEPTED
+    return deposits.findByTenancyId(tenancy.getId())
+            .map(d -> d.getStatus() == DepositStatus.PAID && (tenancy.getStatus() == TenancyStatus.ACTIVE
+                || clock.instant().isBefore(d.getHoldUntil()))).orElse(true)
+        && tenancy.getRequest().getStatus() == RequestStatus.ACCEPTED
         && (tenancy.getStatus() == TenancyStatus.PENDING_MOVE_IN
             || tenancy.getStatus() == TenancyStatus.ACTIVE);
   }

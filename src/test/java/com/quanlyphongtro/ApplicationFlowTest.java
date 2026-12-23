@@ -450,7 +450,7 @@ class ApplicationFlowTest {
         .isInstanceOf(BusinessException.class);
 
     var file = contractService.download(tenancyId, 1, owner.getId(), Role.LANDLORD);
-    assertThat(new String(file.content(), java.nio.charset.StandardCharsets.UTF_8))
+    assertThat(pdfText(file.content()))
         .contains(complete.current().contentSha256(), "xác nhận trong ứng dụng", "LANDLORD", "TENANT");
     assertThatThrownBy(() -> contractService.download(tenancyId, 1, otherTenant.getId(), Role.TENANT))
         .isInstanceOf(BusinessException.class);
@@ -477,7 +477,7 @@ class ApplicationFlowTest {
         tenancyId, tenant.getId(), Role.TENANT, contractSignature("DemoPassword123", first)))
         .isInstanceOf(BusinessException.class);
     assertThat(contractService.download(tenancyId, 1, tenant.getId(), Role.TENANT).filename())
-        .contains("-v1.txt");
+        .contains("-v1.pdf");
   }
 
   @Test
@@ -858,6 +858,14 @@ class ApplicationFlowTest {
         .collect(java.util.stream.Collectors.toMap(
             parts -> URLDecoder.decode(parts[0], StandardCharsets.UTF_8),
             parts -> URLDecoder.decode(parts[1], StandardCharsets.UTF_8)));
+  }
+
+  private String pdfText(byte[] bytes) {
+    try (var pdf = org.apache.pdfbox.Loader.loadPDF(bytes)) {
+      return new org.apache.pdfbox.text.PDFTextStripper().getText(pdf).replaceAll("\\s+", " ");
+    } catch (java.io.IOException ex) {
+      throw new AssertionError(ex);
+    }
   }
 
   private Long acceptedContractTenancy() {

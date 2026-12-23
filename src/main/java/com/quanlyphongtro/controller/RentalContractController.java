@@ -6,7 +6,6 @@ import com.quanlyphongtro.exception.BusinessException;
 import com.quanlyphongtro.service.AuthService;
 import com.quanlyphongtro.service.RentalContractService;
 import jakarta.validation.Valid;
-import java.nio.charset.StandardCharsets;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.*;
 import org.springframework.security.core.Authentication;
@@ -98,7 +97,7 @@ public class RentalContractController {
     var file = contracts.download(id, version, auth.current(authentication).getId(), role);
     return ResponseEntity.ok()
         .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=" + file.filename())
-        .contentType(new MediaType("text", "plain", StandardCharsets.UTF_8))
+        .contentType(MediaType.APPLICATION_PDF)
         .body(file.content());
   }
 
@@ -106,7 +105,9 @@ public class RentalContractController {
     Long actorId = auth.current(authentication).getId();
     var page = contracts.view(id, actorId, role);
     model.addAttribute("contractPage", page);
-    model.addAttribute("draftForm", new Forms.ContractDraft());
+    var draft = new Forms.ContractDraft();
+    if (page.current() != null) draft.setContent(page.current().content());
+    model.addAttribute("draftForm", draft);
     model.addAttribute("signatureForm", signatureForm(page));
     model.addAttribute("ownerRoute", role == Role.LANDLORD);
     return "rental/contract";
