@@ -814,6 +814,203 @@ class ApplicationFlowTest {
         .isInstanceOf(BusinessException.class);
   }
 
+  @Autowired RentalDepositRepository depositRecords;
+  @Autowired DepositEventRepository depositEvents;
+  @Autowired DepositService deposits;
+  @Autowired DepositQueryService depositQueries;
+  @Autowired DepositJob depositJob;
+
+  private void requireDeposit() {
+    tx.executeWithoutResult(s -> listings.findByRoomId(roomId).orElseThrow()
+        .setDeposit(new BigDecimal("1200000")));
+  }
+
+  private RentalDeposit reserved() {
+    requireDeposit();
+    Long tenancy = acceptedContractTenancy();
+    return depositRecords.findByTenancyId(tenancy).orElseThrow();
+  }
+
+  private RentalDeposit deposit(Long id) {
+    return depositRecords.findById(id).orElseThrow();
+  }
+
+  private MultiValueMap<String, String> depositIpn(Long id, boolean success) {
+    String url = vnpayPayments.startDeposit(id, tenant.getId(), "127.0.0.1");
+    assertThat(queryParameter(url, "vnp_ReturnUrl")).endsWith("/tenant/deposits");
+    assertThat(queryParameter(url, "vnp_Amount")).isEqualTo("120000000");
+    var ipn = new LinkedMultiValueMap<String, String>();
+    ipn.set("vnp_TmnCode", "TESTCODE");
+    ipn.set("vnp_Amount", queryParameter(url, "vnp_Amount"));
+    ipn.set("vnp_TxnRef", queryParameter(url, "vnp_TxnRef"));
+    ipn.set("vnp_TransactionNo", Long.toString(System.nanoTime()));
+    ipn.set("vnp_ResponseCode", success ? "00" : "51");
+    ipn.set("vnp_TransactionStatus", success ? "00" : "02");
+    ipn.set("vnp_PayDate", DateTimeFormatter.ofPattern("yyyyMMddHHmmss")
+        .format(LocalDateTime.now(ZoneId.of("Asia/Ho_Chi_Minh"))));
+    ipn.set("vnp_SecureHash", signVnPayIpn(ipn));
+    return ipn;
+  }
+
+  @Test
+  void depositVnpayAuthenticatesAndHandlesRepeatedResults() throws Exception {
+    Long id = reserved().getId();
+    var failure = depositIpn(id, false);
+    assertThat(vnpayPayments.handleIpn(failure).code()).isEqualTo("00");
+    assertThat(deposit(id).getStatus()).isEqualTo(DepositStatus.PENDING_PAYMENT);
+    var success = depositIpn(id, true);
+    assertThatThrownBy(() -> deposits.cash(id, owner.getId())).isInstanceOf(BusinessException.class);
+    mvc.perform(get("/tenant/deposits").params(success).with(user(tenant.getEmail()).roles("TENANT")))
+        .andExpect(status().isOk());
+    assertThat(deposit(id).getPaidAt()).isNull();
+    success.set("vnp_Amount", "10");
+    assertThat(vnpayPayments.handleIpn(success).code()).isEqualTo("97");
+    success.set("vnp_SecureHash", signVnPayIpn(success));
+    assertThat(vnpayPayments.handleIpn(success).code()).isEqualTo("04");
+    success.set("vnp_Amount", "120000000");
+    success.set("vnp_SecureHash", signVnPayIpn(success));
+    try (var pool = Executors.newFixedThreadPool(2)) {
+      var one = pool.submit(() -> vnpayPayments.handleIpn(success).code());
+      var two = pool.submit(() -> vnpayPayments.handleIpn(success).code());
+      assertThat(List.of(one.get(10, TimeUnit.SECONDS), two.get(10, TimeUnit.SECONDS)))
+          .containsExactlyInAnyOrder("00", "02");
+    }
+    assertThat(deposit(id).getMethod()).isEqualTo(PaymentMethod.VNPAY);
+    assertThat(depositEvents.findByDepositIdOrderByIdDesc(id)).extracting(DepositEvent::getKind)
+        .containsOnlyOnce("VNPAY", "FAILED");
+    assertThat(depositQueries.overview(owner.getId(), true).held()).isEqualByComparingTo("1200000");
+  }
+
+  @Test
+  void depositLateIpnCannotTakeRoomFromAnotherTenant() {
+    Long id = reserved().getId();
+    var ipn = depositIpn(id, true);
+    tx.executeWithoutResult(s -> deposit(id).setDueAt(Instant.now().minusSeconds(1)));
+    depositJob.run();
+    assertThat(deposit(id).getStatus()).isEqualTo(DepositStatus.EXPIRED);
+    assertThat(query.detail(roomId, null).publicVisible()).isTrue();
+    Long next = send(otherTenant);
+    rentals.decide(next, owner.getId(), true, "");
+    assertThat(vnpayPayments.handleIpn(ipn).code()).isEqualTo("00");
+    assertThat(vnpayPayments.handleIpn(ipn).code()).isEqualTo("02");
+    assertThat(deposit(id).getPaidAt()).isNull();
+    assertThat(deposit(id).outstandingExcess()).isEqualByComparingTo("1200000");
+    assertThat(depositRecords.findByRequestId(next).orElseThrow().getStatus())
+        .isEqualTo(DepositStatus.PENDING_PAYMENT);
+    deposits.settle(id, owner.getId(), deposit(id).getVersion(), "EXCESS_RETURN",
+        deposit(id).getAmount(), "Đã hoàn tại quầy");
+    assertThat(deposit(id).outstandingExcess()).isZero();
+    assertThat(depositQueries.overview(owner.getId(), true).held()).isZero();
+  }
+
+  @Test
+  void depositCashRequiresTwoSignaturesThenSettlementPreservesSignedPdf() throws Exception {
+    var d = reserved();
+    Long id = d.getId(), tenancy = d.getTenancy().getId();
+    assertThatThrownBy(() -> contractService.createDraft(tenancy, owner.getId()))
+        .isInstanceOf(BusinessException.class);
+    deposits.cash(id, owner.getId());
+    assertThatThrownBy(() -> deposits.cash(id, owner.getId())).isInstanceOf(BusinessException.class);
+    assertThatThrownBy(() -> deposits.cancel(id, tenant.getId())).isInstanceOf(BusinessException.class);
+    assertThatThrownBy(() -> rentals.tenancy(tenancy, owner.getId(), "receive", RentalService.today(), "", false))
+        .isInstanceOf(BusinessException.class);
+    assertThatThrownBy(() -> deposits.settle(id, owner.getId(), deposit(id).getVersion(), "DEDUCT",
+        BigDecimal.ONE, "Chưa kết thúc")).isInstanceOf(BusinessException.class);
+    var draft = contractService.createDraft(tenancy, owner.getId()).current();
+    assertThatThrownBy(() -> contractService.createRevision(tenancy, owner.getId(), "Bỏ thông tin cọc"))
+        .isInstanceOf(BusinessException.class);
+    contractService.sign(tenancy, tenant.getId(), Role.TENANT, contractSignature("DemoPassword123", draft));
+    assertThat(rooms.findById(roomId).orElseThrow().getStatus()).isEqualTo(RoomStatus.RESERVED);
+    contractService.sign(tenancy, owner.getId(), Role.LANDLORD, contractSignature("DemoPassword123", draft));
+    assertThat(rooms.findById(roomId).orElseThrow().getStatus()).isEqualTo(RoomStatus.OCCUPIED);
+    rentals.tenancy(tenancy, owner.getId(), "end", RentalService.today(), "Đã trả phòng", false);
+    long version = deposit(id).getVersion();
+    assertThatThrownBy(() -> deposits.settle(id, owner.getId(), version, "DEDUCT", BigDecimal.ONE, " "))
+        .isInstanceOf(BusinessException.class);
+    deposits.settle(id, owner.getId(), version, "REFUND", new BigDecimal("500000"), "Phiếu thu 1");
+    assertThat(deposit(id).getStatus()).isEqualTo(DepositStatus.PARTIALLY_REFUNDED);
+    assertThatThrownBy(() -> deposits.settle(id, owner.getId(), version, "REFUND",
+        new BigDecimal("500000"), "Phiếu thu 1")).isInstanceOf(BusinessException.class);
+    assertThatThrownBy(() -> deposits.settle(id, owner.getId(), deposit(id).getVersion(), "DEDUCT",
+        new BigDecimal("700001"), "Vượt số dư")).isInstanceOf(BusinessException.class);
+    deposits.settle(id, owner.getId(), deposit(id).getVersion(), "DEDUCT", new BigDecimal("700000"), "Công nợ");
+    var totals = depositQueries.overview(owner.getId(), true);
+    assertThat(totals.held()).isZero();
+    assertThat(totals.deducted()).isEqualByComparingTo("700000");
+    assertThat(totals.refunded()).isEqualByComparingTo("500000");
+    assertThat(contractService.view(tenancy, tenant.getId(), Role.TENANT).current().content())
+        .isEqualTo(draft.content());
+    var file = contractService.download(tenancy, 1, tenant.getId(), Role.TENANT);
+    assertThat(pdfText(file.content())).contains("một triệu hai trăm nghìn đồng", "Đã thanh toán",
+        "trực tiếp", "Khấu trừ", "Thời hạn hoàn trả", "1200000", draft.contentSha256());
+    mvc.perform(get("/tenant/tenancies/" + tenancy + "/contract/versions/1/download")
+        .with(user(tenant.getEmail()).roles("TENANT"))).andExpect(status().isOk())
+        .andExpect(content().contentType("application/pdf"));
+  }
+
+  @Test
+  void depositReminderCancellationOwnershipAndPages() throws Exception {
+    requireDeposit();
+    var userTenant = user(tenant.getEmail()).roles("TENANT");
+    var landlord = user(owner.getEmail()).roles("LANDLORD");
+    mvc.perform(get("/rooms/" + roomId).with(userTenant)).andExpect(status().isOk())
+        .andExpect(content().string(org.hamcrest.Matchers.containsString("thuê và đặt cọc")));
+    mvc.perform(get("/landlord/rooms/" + roomId + "/edit").with(landlord)).andExpect(status().isOk());
+    Long request = send(tenant);
+    mvc.perform(get("/landlord/deposits").with(landlord)).andExpect(status().isOk());
+    rentals.decide(request, owner.getId(), true, "");
+    Long id = depositRecords.findByRequestId(request).orElseThrow().getId();
+    tx.executeWithoutResult(s -> deposit(id).setDueAt(Instant.now().plusSeconds(600)));
+    depositJob.run();
+    depositJob.run();
+    assertThat(depositEvents.findByDepositIdOrderByIdDesc(id)).extracting(DepositEvent::getKind)
+        .containsOnlyOnce("REMINDER");
+    for (var path : List.of("deposits", "tenancies", "requests")) {
+      mvc.perform(get("/tenant/" + path).with(userTenant)).andExpect(status().isOk());
+      mvc.perform(get("/landlord/" + path).with(landlord)).andExpect(status().isOk());
+    }
+    mvc.perform(get("/tenant/notifications").with(userTenant)).andExpect(status().isOk());
+    mvc.perform(post("/landlord/deposits/" + id + "/cash").with(csrf()).with(userTenant))
+        .andExpect(status().isForbidden());
+    mvc.perform(post("/landlord/deposits/" + id + "/cash").with(landlord)).andExpect(status().isForbidden());
+    assertThatThrownBy(() -> deposits.cash(id, otherOwner.getId())).isInstanceOf(BusinessException.class);
+    assertThatThrownBy(() -> deposits.cancel(id, otherTenant.getId())).isInstanceOf(BusinessException.class);
+    assertThatThrownBy(() -> vnpayPayments.startDeposit(id, otherTenant.getId(), "127.0.0.1"))
+        .isInstanceOf(BusinessException.class);
+    assertThat(depositQueries.overview(otherOwner.getId(), true).rows()).isEmpty();
+    assertThat(depositQueries.overview(otherTenant.getId(), false).rows()).isEmpty();
+    deposits.cancel(id, tenant.getId());
+    assertThat(deposit(id).getStatus()).isEqualTo(DepositStatus.CANCELLED);
+    assertThat(query.detail(roomId, null).publicVisible()).isTrue();
+  }
+
+  @Test
+  void depositCompetingApprovalsHaveOneWinner() throws Exception {
+    requireDeposit();
+    simultaneousAcceptHasExactlyOneWinner();
+    assertThat(depositRecords.findByRoomLandlordIdOrderByIdDesc(owner.getId()))
+        .extracting(RentalDeposit::getStatus)
+        .containsExactlyInAnyOrder(DepositStatus.PENDING_PAYMENT, DepositStatus.REJECTED);
+  }
+
+  @Test
+  void depositPaidHoldExpiresAndAllowsFullManualRefund() throws Exception {
+    var d = reserved();
+    Long id = d.getId();
+    deposits.cash(id, owner.getId());
+    tx.executeWithoutResult(s -> deposit(id).setHoldUntil(Instant.now().minusSeconds(1)));
+    depositJob.run();
+    assertThat(deposit(id).getStatus()).isEqualTo(DepositStatus.SETTLING);
+    assertThat(rooms.findById(roomId).orElseThrow().getStatus()).isEqualTo(RoomStatus.AVAILABLE);
+    mvc.perform(get("/landlord/deposits").with(user(owner.getEmail()).roles("LANDLORD")))
+        .andExpect(status().isOk());
+    assertThatThrownBy(() -> deposits.settle(id, otherOwner.getId(), deposit(id).getVersion(),
+        "DEDUCT", d.getAmount(), "Không có quyền")).isInstanceOf(BusinessException.class);
+    deposits.settle(id, owner.getId(), deposit(id).getVersion(), "REFUND", d.getAmount(), "Đã hoàn");
+    assertThat(deposit(id).getStatus()).isEqualTo(DepositStatus.REFUNDED);
+    assertThat(deposit(id).balance()).isZero();
+  }
+
   private Long issuedStatement(Account targetTenant, YearMonth period) {
     Long tenancyId = activeTenancy(roomId, targetTenant);
     Long statementId = billing.createDraft(
