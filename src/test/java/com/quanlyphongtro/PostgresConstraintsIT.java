@@ -34,7 +34,18 @@ class PostgresConstraintsIT extends ApplicationFlowTest {
             "select indexname from pg_indexes where schemaname=current_schema() and indexdef like"
                 + " '%WHERE%'",
             String.class);
-    assertThat(names).contains("ux_pending_request", "ux_active_tenancy", "ux_room_cover");
+    assertThat(names).contains("ux_pending_request", "ux_active_tenancy", "ux_room_cover",
+        "ux_deposit_reserved", "ux_deposit_receipt");
+  }
+
+  @Test
+  void postgresRejectsUnfundedOrNegativeSettlement() {
+    jdbc.update("update listings set deposit=250000 where room_id=?", roomId);
+    Long request = send(tenant);
+    assertThatThrownBy(() -> jdbc.update("update rental_deposits set refunded=1 where request_id=?", request))
+        .isInstanceOf(DataIntegrityViolationException.class);
+    assertThatThrownBy(() -> jdbc.update("update rental_deposits set deducted=-1 where request_id=?", request))
+        .isInstanceOf(DataIntegrityViolationException.class);
   }
 
   @Test

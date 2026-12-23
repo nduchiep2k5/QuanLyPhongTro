@@ -9,6 +9,7 @@ public interface DepositEventRepository extends JpaRepository<DepositEvent, Long
   List<DepositEvent> findByDepositIdOrderByIdDesc(Long id);
   List<DepositEvent> findByDepositRequestTenantIdAndKindNotOrderByIdDesc(Long tenantId, String kind);
   Optional<DepositEvent> findByReference(String reference);
+  boolean existsByTransactionNoAndKindIn(String transactionNo, Collection<String> kinds);
   boolean existsByResultFor(String reference);
 
   @Query("select e.deposit.id from DepositEvent e where e.reference = :reference")

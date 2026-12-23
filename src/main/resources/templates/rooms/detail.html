@@ -109,6 +109,7 @@
 </form>
 <hr>
 <form data-confirm="Xác nhận gửi yêu cầu theo thông tin phòng và điều khoản đã xem?" th:action="@{/tenant/rooms/{id}/requests(id=${room.id})}" method="post">
+<input type="hidden" name="listingVersion" th:value="${room.version}">
 <label>Ngày dự kiến nhận<input required type="date" name="requestedMoveIn" th:min="${room.availableFrom}">
 </label>
 <label>Lời nhắn<textarea name="message" maxlength="1000" rows="3" placeholder="Giới thiệu nhu cầu của bạn">

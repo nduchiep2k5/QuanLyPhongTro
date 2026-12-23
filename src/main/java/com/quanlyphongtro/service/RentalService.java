@@ -34,6 +34,8 @@ public class RentalService {
     var tenant = access.role(actor, Role.TENANT);
     var l = listings.findByRoomId(roomId).orElseThrow(AccessService::missing);
     if (!AccessService.publicRoom(l)) throw new BusinessException("Phòng không còn khả dụng.");
+    if (f.getListingVersion() != null && f.getListingVersion() != l.getVersion())
+      throw new BusinessException("Điều khoản phòng đã thay đổi. Hãy tải lại và xem trước khi gửi.");
     if (f.getRequestedMoveIn() == null
         || f.getRequestedMoveIn().isBefore(today())
         || f.getRequestedMoveIn().isBefore(l.getAvailableFrom()))

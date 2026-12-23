@@ -237,6 +237,10 @@ class ApplicationFlowTest {
 
   @Test
   void simultaneousAcceptHasExactlyOneWinner() throws Exception {
+    assertSingleApproval();
+  }
+
+  private void assertSingleApproval() throws Exception {
     Long first = send(tenant), second = send(otherTenant);
     var gate = new CountDownLatch(1);
     var pool = Executors.newFixedThreadPool(2);
@@ -497,9 +501,8 @@ class ApplicationFlowTest {
   @Test
   void completedLegacyTenancyCannotBeSilentlyConvertedToContract() {
     Long tenancyId = acceptedContractTenancy();
-    var tenancy = tenancies.findById(tenancyId).orElseThrow();
-    tenancy.setStatus(TenancyStatus.COMPLETED);
-    tenancies.save(tenancy);
+    rentals.tenancy(tenancyId, owner.getId(), "receive", RentalService.today(), "", false);
+    rentals.tenancy(tenancyId, owner.getId(), "end", RentalService.today(), "Hết hạn thuê", false);
     assertThat(contractService.view(tenancyId, owner.getId(), Role.LANDLORD).current()).isNull();
     assertThatThrownBy(() -> contractService.createDraft(tenancyId, owner.getId()))
         .isInstanceOf(BusinessException.class);
@@ -987,7 +990,7 @@ class ApplicationFlowTest {
   @Test
   void depositCompetingApprovalsHaveOneWinner() throws Exception {
     requireDeposit();
-    simultaneousAcceptHasExactlyOneWinner();
+    assertSingleApproval();
     assertThat(depositRecords.findByRoomLandlordIdOrderByIdDesc(owner.getId()))
         .extracting(RentalDeposit::getStatus)
         .containsExactlyInAnyOrder(DepositStatus.PENDING_PAYMENT, DepositStatus.REJECTED);

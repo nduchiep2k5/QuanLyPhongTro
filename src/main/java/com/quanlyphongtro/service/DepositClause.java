@@ -14,12 +14,24 @@ final class DepositClause {
     var terms = d.getTerms();
     String amount = d.getAmount().toPlainString() + " VND";
     return "TIỀN CỌC ĐÃ XÁC NHẬN #" + d.getId()
-        + "\nTiền đặt cọc: " + amount + " (" + words(d.getAmount().longValueExact()) + " đồng)"
+        + "\nTiền đặt cọc: " + amount + " (" + amountInWords(d) + " đồng)"
         + "\nĐã thanh toán: " + amount + " ngày " + DepositService.time(d.getPaidAt())
         + " (giờ Việt Nam) qua " + (d.getMethod() == PaymentMethod.CASH ? "thanh toán trực tiếp" : "VNPAY")
-        + "\nHoàn trả: " + terms.getRefundTerms()
-        + "\nKhấu trừ: " + terms.getDeductionTerms()
+        + "\nHoàn trả: " + terms.getRefundTerms().replace("\r\n", "\n").replace('\r', '\n')
+        + "\nKhấu trừ: " + terms.getDeductionTerms().replace("\r\n", "\n").replace('\r', '\n')
         + "\nThời hạn hoàn trả: " + terms.getRefundDays() + " ngày kể từ khi kết thúc thuê hoặc hủy giữ phòng.";
+  }
+
+  // Older listings allowed two fractional digits.
+  private static String amountInWords(RentalDeposit d) {
+    var amount = d.getAmount().stripTrailingZeros();
+    String text = amount.longValue() == 0 ? DIGITS[0] : words(amount.longValue());
+    if (amount.scale() <= 0) return text;
+    var decimal = amount.toPlainString();
+    var fraction = new StringJoiner(" ");
+    for (int i = decimal.indexOf('.') + 1; i < decimal.length(); i++)
+      fraction.add(DIGITS[decimal.charAt(i) - '0']);
+    return text + " phẩy " + fraction;
   }
 
   private static String words(long amount) {

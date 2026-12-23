@@ -19,6 +19,7 @@
 <span th:text="${#numbers.formatDecimal(r.monthlyRent,0,'COMMA',0,'POINT')}">
 </span> ₫ <small>/tháng</small>
 </p>
+<p class="muted" th:text="${r.deposit > 0 ? 'Cọc ' + #numbers.formatDecimal(r.deposit,1,'POINT',0,'COMMA') + ' ₫' : 'Không yêu cầu cọc'}"></p>
 <div class="card-meta">
 <span th:text="${r.area + ' m²'}">
 </span>

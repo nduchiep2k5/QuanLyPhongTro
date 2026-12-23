@@ -138,6 +138,7 @@ public final class Forms {
   @Getter
   @Setter
   public static class Request {
+    private Long listingVersion;
     @NotNull private LocalDate requestedMoveIn;
 
     @Size(max = 1000)

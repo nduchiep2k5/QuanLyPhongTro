@@ -143,18 +143,18 @@ public class DepositService {
     var d = locked(id);
     access.owner(d.getRoom(), owner);
     payable(d);
-    paid(d, PaymentMethod.CASH, clock.instant());
+    saveAndNotify(paid(d, PaymentMethod.CASH, clock.instant()));
   }
 
   DepositEvent checkout(Long id, Long tenantId) {
     var d = locked(id);
     var actor = tenant(d, tenantId);
     payable(d);
-    var attempt = record(d, actor, "CHECKOUT", "Mở thanh toán VNPAY", d.getAmount());
+    var attempt = event(d, actor, "CHECKOUT", "Mở thanh toán VNPAY", d.getAmount());
     attempt.setReference("DC" + UUID.randomUUID().toString().replace("-", "").substring(0, 30));
     Instant expiry = clock.instant().plusSeconds(900);
     attempt.setExpiresAt(expiry.isBefore(d.getDueAt()) ? expiry : d.getDueAt());
-    return attempt;
+    return events.save(attempt);
   }
 
   private DepositEvent paid(RentalDeposit d, PaymentMethod method, Instant at) {
@@ -163,7 +163,7 @@ public class DepositService {
     d.setStatus(PAID);
     d.setHoldUntil(clock.instant().plus(Duration.ofDays(d.getTerms().getHoldDays())));
     boolean cash = method == PaymentMethod.CASH;
-    return record(d, cash ? d.getRoom().getLandlord() : null, method.name(),
+    return event(d, cash ? d.getRoom().getLandlord() : null, method.name(),
         "Đã nhận cọc " + (cash ? "trực tiếp" : "qua VNPAY") + ". Ký trước " + time(d.getHoldUntil()),
         d.getAmount());
   }
@@ -188,21 +188,25 @@ public class DepositService {
         || !transaction.matches("[0-9]{1,64}") || (success && transaction.matches("0+")))
       return new VnPayPaymentService.IpnResponse("99", "Invalid transaction result");
 
-    checkDeadline(id);
+    if (success && events.existsByTransactionNoAndKindIn(transaction, List.of("VNPAY", "EXCESS")))
+      return new VnPayPaymentService.IpnResponse("02", "Transaction already recorded");
+    if (d.getStatus() == PENDING_PAYMENT && !clock.instant().isBefore(d.getDueAt()))
+      release(d, null, EXPIRED, "Đã hết hạn thanh toán tiền cọc");
     DepositEvent result;
     if (!success) {
-      result = record(d, null, "FAILED", "Thanh toán VNPAY thất bại, mã " + code, d.getAmount());
+      result = event(d, null, "FAILED", "Thanh toán VNPAY thất bại, mã " + code, d.getAmount());
     } else if (d.getStatus() == PENDING_PAYMENT && at.isBefore(d.getDueAt())
         && at.isBefore(attempt.getExpiresAt()) && !at.isBefore(attempt.getCreatedAt().minusSeconds(1))) {
       result = paid(d, PaymentMethod.VNPAY, at);
     } else {
       d.setExcess(d.getExcess().add(d.getAmount()));
-      result = record(d, null, "EXCESS", "VNPAY đến muộn hoặc thừa, cần hoàn riêng", d.getAmount());
+      result = event(d, null, "EXCESS", "VNPAY đến muộn hoặc thừa, cần hoàn riêng", d.getAmount());
     }
     result.setResultFor(ref);
     result.setTransactionNo(transaction);
     result.setResponseCode(code);
     result.setTransactionStatus(status);
+    saveAndNotify(result);
     return new VnPayPaymentService.IpnResponse("00", "Confirm Success");
   }
 
@@ -235,18 +239,26 @@ public class DepositService {
     record(d, d.getRoom().getLandlord(), action, detail + ": " + reason, amount);
   }
 
-  private DepositEvent record(RentalDeposit d, Account actor, String kind, String detail, BigDecimal amount) {
+  private void record(RentalDeposit d, Account actor, String kind, String detail, BigDecimal amount) {
+    saveAndNotify(event(d, actor, kind, detail, amount));
+  }
+
+  private DepositEvent event(RentalDeposit d, Account actor, String kind, String detail, BigDecimal amount) {
     var event = new DepositEvent();
     event.setDeposit(d);
     event.setActor(actor);
     event.setKind(kind);
     event.setDetail(detail);
     event.setAmount(amount);
-    events.save(event);
-    if (!kind.equals("CHECKOUT"))
-      publisher.publishEvent(new Notice(d.getRoom().getLandlord().getEmail(),
-          d.getRequest().getTenant().getEmail(), "Cọc #" + d.getId() + " · " + d.getRoom().getCode()
-          + " — " + detail + (amount.signum() > 0 ? " · " + amount + " ₫" : "")));
     return event;
+  }
+
+  private void saveAndNotify(DepositEvent event) {
+    events.save(event);
+    var d = event.getDeposit();
+    var amount = event.getAmount();
+    publisher.publishEvent(new Notice(d.getRoom().getLandlord().getEmail(),
+          d.getRequest().getTenant().getEmail(), "Cọc #" + d.getId() + " · " + d.getRoom().getCode()
+          + " — " + event.getDetail() + (amount.signum() > 0 ? " · " + amount + " ₫" : "")));
   }
 }
