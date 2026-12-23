@@ -22,6 +22,7 @@ public final class Views {
       int maxOccupants,
       BigDecimal monthlyRent,
       BigDecimal deposit,
+      com.quanlyphongtro.entity.DepositTerms terms,
       BigDecimal electricityUnitPrice,
       BigDecimal waterUnitPrice,
       String waterBillingMethod,

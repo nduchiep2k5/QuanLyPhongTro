@@ -88,7 +88,7 @@ class ChatServiceTest {
 
   private static RoomCard room(Long id, String title, String province) {
     return new RoomCard(id, id, title, "", "Phòng", province, "Phường 1", "Đường A",
-        null, null, new BigDecimal("25"), 2, new BigDecimal("2500000"), BigDecimal.ZERO,
+        null, null, new BigDecimal("25"), 2, new BigDecimal("2500000"), BigDecimal.ZERO, null,
         BigDecimal.ZERO, BigDecimal.ZERO, "PER_M3", BigDecimal.ZERO, null, "AVAILABLE",
         "APPROVED", true, true, 0, "Chủ trọ", "0900000000", List.of(), List.of("Wifi"), null);
   }

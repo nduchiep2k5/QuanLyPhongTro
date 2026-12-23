@@ -109,6 +109,9 @@ public final class Forms {
     @DecimalMax("999999999999.99")
     private BigDecimal deposit = BigDecimal.ZERO;
 
+    @jakarta.validation.Valid @NotNull
+    private com.quanlyphongtro.entity.DepositTerms terms = new com.quanlyphongtro.entity.DepositTerms();
+
     @NotNull
     @DecimalMin("0")
     @DecimalMax("999999999999.99")

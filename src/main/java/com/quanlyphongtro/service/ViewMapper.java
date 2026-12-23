@@ -30,6 +30,7 @@ public class ViewMapper {
         r.getMaxOccupants(),
         l.getMonthlyRent(),
         l.getDeposit(),
+        l.getTerms(),
         l.getElectricityUnitPrice(),
         l.getWaterUnitPrice(),
         l.getWaterBillingMethod().name(),

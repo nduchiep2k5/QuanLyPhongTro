@@ -104,7 +104,10 @@ public class ListingService {
     l.setTitle(f.getTitle().trim());
     l.setDescription(f.getDescription().trim());
     l.setMonthlyRent(f.getMonthlyRent());
+    if (f.getDeposit() == null || f.getDeposit().signum() < 0 || f.getDeposit().stripTrailingZeros().scale() > 0)
+      throw new BusinessException("Tiền cọc phải là số nguyên đồng không âm.");
     l.setDeposit(f.getDeposit());
+    l.setTerms(f.getTerms());
     l.setElectricityUnitPrice(f.getElectricityUnitPrice());
     l.setWaterUnitPrice(f.getWaterUnitPrice());
     l.setWaterBillingMethod(f.getWaterBillingMethod());

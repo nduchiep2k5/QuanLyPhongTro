@@ -229,6 +229,7 @@ public class RoomQueryService {
     f.setDescription(l.getDescription());
     f.setMonthlyRent(l.getMonthlyRent());
     f.setDeposit(l.getDeposit());
+    f.setTerms(l.getTerms());
     f.setElectricityUnitPrice(l.getElectricityUnitPrice());
     f.setWaterUnitPrice(l.getWaterUnitPrice());
     f.setWaterBillingMethod(l.getWaterBillingMethod());
