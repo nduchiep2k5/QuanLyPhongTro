@@ -30,13 +30,14 @@ public class RentalDeposit extends BaseEntity {
   private boolean reminded;
 
   @Column(precision = 14, scale = 2) private BigDecimal amount;
+  @Column(precision = 14, scale = 2, nullable = false) private BigDecimal topUp = BigDecimal.ZERO;
   @Column(precision = 14, scale = 2) private BigDecimal refunded = BigDecimal.ZERO;
   @Column(precision = 14, scale = 2) private BigDecimal deducted = BigDecimal.ZERO;
   @Column(precision = 18, scale = 2) private BigDecimal excess = BigDecimal.ZERO;
   @Column(precision = 18, scale = 2) private BigDecimal excessReturned = BigDecimal.ZERO;
 
   public BigDecimal balance() {
-    return paidAt == null ? BigDecimal.ZERO : amount.subtract(refunded).subtract(deducted);
+    return paidAt == null ? BigDecimal.ZERO : amount.add(topUp).subtract(refunded).subtract(deducted);
   }
 
   public BigDecimal outstandingExcess() {

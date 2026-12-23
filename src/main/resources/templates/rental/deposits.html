@@ -77,16 +77,52 @@
       </div>
     </th:block>
     <p th:if="${d.method != null}"><a class="button secondary" th:href="${owner} ? @{/landlord/tenancies/{id}/contract(id=${d.tenancyId})} : @{/tenant/tenancies/{id}/contract(id=${d.tenancyId})}">Hợp đồng thuê</a></p>
+    <p th:if="${d.topUp.signum() > 0}" th:text="${'Đã thu thêm cọc gia hạn ' + @labels.money(d.topUp)}"></p>
+    <p th:if="${d.additionalDepositDue.signum() > 0}"
+       th:text="${'Cọc gia hạn cần thu thêm ' + @labels.money(d.additionalDepositDue)}"></p>
+    <p th:if="${d.status == 'PAID' and d.refundAvailable.signum() > 0}"
+       th:text="${'Cọc gia hạn cần hoàn chênh lệch ' + @labels.money(d.refundAvailable)}"></p>
+    <form th:if="${owner and d.additionalDepositDue.signum() > 0}" method="post"
+          th:action="@{/landlord/deposits/{id}/top-up(id=${d.id})}"
+          data-confirm="Bạn đã nhận khoản cọc bổ sung này?">
+      <input type="hidden" name="version" th:value="${d.version}">
+      <label>Cọc đã thu thêm (₫)<input type="number" name="amount" min="0.01" step="0.01"
+          th:max="${d.additionalDepositDue}" required></label>
+      <label>Ghi chú hoặc mã giao dịch<input name="reason" maxlength="1000" required></label>
+      <button>Ghi nhận cọc thu thêm</button>
+    </form>
+    <div th:each="r : ${d.refundLinks}">
+      <a th:href="${owner} ? @{/landlord/deposits/refunds/{id}(id=${r.id})} : @{/tenant/deposits/refunds/{id}(id=${r.id})}"
+         th:text="${'Phiếu hoàn cọc ' + r.reference + ' · ' + @labels.money(r.amount)}"></a>
+    </div>
+    <form class="panel" th:if="${owner and d.canCreateRefund}" method="post"
+          th:action="@{/landlord/deposits/{id}/refunds(id=${d.id})}">
+      <h3>Hoàn cọc qua VietQR</h3>
+      <p><strong>Tài khoản nhận hoàn cọc</strong><br>
+        <span th:text="${d.refundAccount.bank + ' · ' + d.refundAccount.number + ' · ' + d.refundAccount.holder}"></span>
+      </p>
+      <label>Số tiền hoàn qua VietQR (₫)
+        <input name="amount" type="number" min="1" step="1" th:max="${d.refundAvailable}" required>
+      </label>
+      <button>Tạo phiếu và xem mã VietQR</button>
+    </form>
+    <p th:if="${d.refundAccount == null and d.refundAvailable.signum() > 0}">
+      <span th:if="${owner}">Người thuê cần đăng ký tài khoản nhận hoàn cọc trong mục Chuyển khoản và chờ quản trị viên duyệt.</span>
+      <th:block th:unless="${owner}">
+        <a th:href="@{/tenant/transfers}">Quản lý tài khoản nhận hoàn cọc</a> và chờ quản trị viên duyệt.
+      </th:block>
+    </p>
     <p class="notice" th:if="${d.excess > 0}" th:text="${'Phải hoàn riêng ' + d.excess + ' ₫ do giao dịch thừa hoặc đến muộn.'}"></p>
-    <form class="panel" th:if="${owner and (d.excess > 0 or d.status == 'SETTLING' or d.status == 'PARTIALLY_REFUNDED')}"
+    <form class="panel" th:if="${owner and (d.excess > 0 or d.refundAvailable.signum() > 0)}"
         method="post" th:action="@{/landlord/deposits/{id}/settle(id=${d.id})}" data-confirm="Ghi sổ giao dịch đã thực hiện? Hệ thống không chuyển tiền thay bạn.">
       <h3>Quyết toán thủ công</h3>
       <input type="hidden" name="version" th:value="${d.version}">
       <div class="form-grid">
         <label>Giao dịch<select name="action">
           <option th:if="${d.excess > 0}" value="EXCESS_RETURN">Đã hoàn khoản thừa</option>
-          <th:block th:if="${d.status == 'SETTLING' or d.status == 'PARTIALLY_REFUNDED'}">
-            <option value="REFUND">Đã hoàn tiền cọc</option><option value="DEDUCT">Khấu trừ theo thỏa thuận</option>
+          <th:block th:if="${d.refundAvailable.signum() > 0}">
+            <option value="REFUND">Đã hoàn tiền cọc</option>
+            <option th:if="${d.status == 'SETTLING' or d.status == 'PARTIALLY_REFUNDED'}" value="DEDUCT">Khấu trừ theo thỏa thuận</option>
           </th:block>
         </select></label>
         <label>Số tiền (₫)<input name="amount" type="number" min="0.01" step="0.01" required></label>

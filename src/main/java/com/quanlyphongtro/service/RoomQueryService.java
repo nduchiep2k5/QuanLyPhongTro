@@ -237,7 +237,6 @@ public class RoomQueryService {
     f.setVersion(l.getVersion());
     f.setRoomVersion(r.getVersion());
     f.setCategoryId(r.getCategory().getId());
-    f.setCode(r.getCode());
     f.setProvince(r.getProvince());
     f.setWard(r.getWard());
     f.setAddressLine(r.getAddressLine());

@@ -21,7 +21,7 @@
 <div>
 <h2 th:text="${r.title}">
 </h2>
-<p class="muted" th:text="${r.addressLine + ', ' + r.ward}">
+<p class="muted" th:text="${r.code + ' · ' + r.addressLine + ', ' + r.ward}">
 </p>
 <div class="tags">
 <span th:text="${@labels.get(r.roomStatus)}">

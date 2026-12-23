@@ -1,6 +1,7 @@
 package com.quanlyphongtro.controller;
 
 import com.quanlyphongtro.repository.*;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.Authentication;
 import org.springframework.ui.Model;
@@ -16,9 +17,10 @@ public class ModelDefaults {
   private final java.time.Clock clock;
 
   @ModelAttribute
-  void defaults(Model model, Authentication auth) {
+  void defaults(Model model, Authentication auth, HttpServletRequest request) {
     model.addAttribute("categories", categories.findAllByOrderByNameAsc());
     model.addAttribute("amenities", amenities.findAllByOrderByNameAsc());
+    model.addAttribute("navigationPath", request.getRequestURI().substring(request.getContextPath().length()));
     if (auth != null)
       accounts
           .findByEmailIgnoreCase(auth.getName())

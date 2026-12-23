@@ -36,6 +36,7 @@ public class BillingController {
       Model model) {
     Long actor = auth.current(authentication).getId();
     model.addAttribute("activeTenancies", billing.activeTenancies(actor));
+    model.addAttribute("closingTenancies", billing.closingTenancies(actor));
     model.addAttribute("statements", billing.ownerStatements(actor, roomId, period, status));
     model.addAttribute("billingRooms", billing.billingRooms(actor));
     model.addAttribute("roomIdFilter", roomId);
@@ -61,6 +62,16 @@ public class BillingController {
     return show(id, authentication, Role.TENANT, model);
   }
 
+  @GetMapping("/landlord/billing/reading-suggestion")
+  @ResponseBody
+  org.springframework.http.ResponseEntity<BillingService.ReadingSuggestion> readingSuggestion(
+      @RequestParam Long tenancyId, @RequestParam String period,
+      @RequestParam(required = false) Boolean advanceBilling, Authentication authentication) {
+    return org.springframework.http.ResponseEntity.ok()
+        .cacheControl(org.springframework.http.CacheControl.noStore())
+        .body(billing.readingSuggestion(tenancyId, auth.current(authentication).getId(), period, advanceBilling));
+  }
+
   @PostMapping("/landlord/billing/drafts")
   String createDraft(
       @RequestParam Long tenancyId,
@@ -71,6 +82,16 @@ public class BillingController {
     validate(binding);
     Long id = billing.createDraft(tenancyId, auth.current(authentication).getId(), form);
     redirect.addFlashAttribute("success", "Đã tạo bản nháp bảng kê. Hãy kiểm tra rồi phát hành.");
+    return "redirect:/landlord/billing/" + id;
+  }
+
+  @PostMapping("/landlord/billing/closing-drafts")
+  String createClosingDraft(@RequestParam Long tenancyId, Authentication authentication,
+      @Valid @ModelAttribute("billingForm") Forms.BillingDraft form, BindingResult binding,
+      RedirectAttributes redirect) {
+    validate(binding);
+    Long id = billing.createClosingDraft(tenancyId, auth.current(authentication).getId(), form);
+    redirect.addFlashAttribute("success", "Đã tạo bản nháp điện nước khi trả phòng.");
     return "redirect:/landlord/billing/" + id;
   }
 
@@ -114,14 +135,20 @@ public class BillingController {
     model.addAttribute("receiptForm", receiptForm(statement));
     model.addAttribute("ownerRoute", role == Role.LANDLORD);
     model.addAttribute("vnpayEnabled", vnpay.rentEnabled());
+    var paymentAttempts =
+        vnpay.attemptsForStatement(id, auth.current(authentication).getId(), role);
+    model.addAttribute("paymentAttempts", paymentAttempts);
     model.addAttribute(
-        "paymentAttempts", vnpay.attemptsForStatement(id, auth.current(authentication).getId(), role));
+        "pendingPayment",
+        paymentAttempts.stream().filter(VnPayPaymentService.PaymentAttemptView::active).findFirst().orElse(null));
     return "billing/detail";
   }
 
   private Forms.BillingDraft draftForm(BillingService.StatementView statement) {
     var form = new Forms.BillingDraft();
     form.setPeriod(statement.period());
+    form.setAdvanceBilling(statement.advanceBilling());
+    form.setRequestedDueDate(statement.requestedDueDate());
     form.setElectricityStart(statement.electricityStart());
     form.setElectricityEnd(statement.electricityEnd());
     form.setWaterStart(statement.waterStart());

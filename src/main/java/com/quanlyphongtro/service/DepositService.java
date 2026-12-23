@@ -21,6 +21,11 @@ import org.springframework.transaction.annotation.Transactional;
 public class DepositService {
   private final RentalDepositRepository deposits;
   private final DepositEventRepository events;
+  private final RentalRenewalRepository renewals;
+  private final DepositRefundRepository refunds;
+  private final PayoutAccountRepository banks;
+  private static final Set<DepositRefund.State> PENDING_REFUND =
+      EnumSet.of(DepositRefund.State.OPEN, DepositRefund.State.REPORTED, DepositRefund.State.DISPUTED);
   private final RoomRepository rooms;
   private final AccessService access;
   private final ApplicationEventPublisher publisher;
@@ -117,8 +122,12 @@ public class DepositService {
     d.setClosedAt(end != null && end.isBefore(LocalDate.now(clock))
         ? end.atTime(LocalTime.MAX).atZone(clock.getZone()).toInstant().truncatedTo(java.time.temporal.ChronoUnit.SECONDS)
         : clock.instant());
-    d.setStatus(d.getPaidAt() == null ? status : SETTLING);
-    if (d.getPaidAt() != null) detail += ". Cần quyết toán số dư tiền cọc.";
+    if (d.getPaidAt() == null) d.setStatus(status);
+    else if (d.balance().signum() == 0) d.setStatus(REFUNDED);
+    else {
+      d.setStatus(SETTLING);
+      detail += ". Cần quyết toán số dư tiền cọc.";
+    }
     record(d, actor, d.getStatus().name(), detail, BigDecimal.ZERO);
   }
 
@@ -239,29 +248,158 @@ public class DepositService {
     var d = locked(id);
     access.owner(d.getRoom(), owner);
     if (d.getVersion() != version) throw changed();
+    BigDecimal reserved = activeRefund(d.getId()).map(DepositRefund::getAmount).orElse(BigDecimal.ZERO);
+    if (!"EXCESS_RETURN".equals(action) && amount != null
+        && amount.compareTo(refundable(d).subtract(reserved)) > 0)
+      throw new BusinessException("Số tiền vượt phần cọc còn có thể xử lý sau khi giữ khoản trên phiếu hoàn.");
+    settle(d, d.getRoom().getLandlord(), action, amount, reason);
+  }
+
+  private void settle(RentalDeposit d, Account actor, String action, BigDecimal amount, String reason) {
     RentalService.checkReason(reason);
     boolean extra = "EXCESS_RETURN".equals(action);
     if (amount == null || amount.signum() <= 0 || amount.scale() > 2
-        || amount.compareTo(extra ? d.outstandingExcess() : d.balance()) > 0)
+        || amount.compareTo(extra ? d.outstandingExcess() : refundable(d)) > 0)
       throw new BusinessException("Số tiền phải dương và không vượt số dư tương ứng.");
     String detail;
     if (extra) {
       d.setExcessReturned(d.getExcessReturned().add(amount));
       detail = "Xác nhận đã hoàn khoản thừa";
     } else {
-      if (d.getStatus() != SETTLING && d.getStatus() != PARTIALLY_REFUNDED) throw changed();
+      boolean adjustment = d.getStatus() == PAID && agreedDeposit(d, renewals).isPresent();
+      if (!adjustment && d.getStatus() != SETTLING && d.getStatus() != PARTIALLY_REFUNDED) throw changed();
       if ("REFUND".equals(action)) {
         d.setRefunded(d.getRefunded().add(amount));
         detail = "Xác nhận đã hoàn thủ công";
-      } else if ("DEDUCT".equals(action)) {
+      } else if (!adjustment && "DEDUCT".equals(action)) {
         d.setDeducted(d.getDeducted().add(amount));
         detail = "Khấu trừ";
       } else throw changed();
-      if (d.balance().signum() == 0)
-        d.setStatus(d.getRefunded().signum() == 0 ? DEDUCTED : REFUNDED);
-      else if (d.getRefunded().signum() > 0) d.setStatus(PARTIALLY_REFUNDED);
+      if (!adjustment) {
+        if (d.balance().signum() == 0)
+          d.setStatus(d.getRefunded().signum() == 0 ? DEDUCTED : REFUNDED);
+        else if (d.getRefunded().signum() > 0) d.setStatus(PARTIALLY_REFUNDED);
+      }
     }
-    record(d, d.getRoom().getLandlord(), action, detail + ": " + reason, amount);
+    if ("REFUND".equals(action) && actor.getRole() == Role.TENANT)
+      detail = "Người thuê xác nhận đã nhận tiền qua VietQR";
+    record(d, actor, action, detail + ": " + reason, amount);
+  }
+
+  static Optional<BigDecimal> agreedDeposit(RentalDeposit d, RentalRenewalRepository renewals) {
+    if (d.getStatus() != PAID || d.getTenancy().getStatus() != TenancyStatus.ACTIVE) return Optional.empty();
+    return renewals.findFirstByTenancyIdAndStateOrderByStartsOnDesc(
+        d.getTenancy().getId(), RentalRenewal.State.SIGNED).map(RentalRenewal::getAgreedDeposit);
+  }
+
+  private BigDecimal refundable(RentalDeposit d) {
+    if (d.getStatus() == SETTLING || d.getStatus() == PARTIALLY_REFUNDED) return d.balance();
+    return agreedDeposit(d, renewals).map(target -> d.balance().subtract(target).max(BigDecimal.ZERO))
+        .orElse(BigDecimal.ZERO);
+  }
+
+  public void confirmTopUp(Long id, Long landlord, long version, BigDecimal amount, String reason) {
+    var d = locked(id);
+    access.owner(d.getRoom(), landlord);
+    if (d.getVersion() != version) throw changed();
+    RentalService.checkReason(reason);
+    BigDecimal target = agreedDeposit(d, renewals).orElseThrow(this::changed);
+    if (amount == null || amount.signum() <= 0 || amount.scale() > 2
+        || amount.compareTo(target.subtract(d.balance())) > 0)
+      throw new BusinessException("Khoản thu thêm phải dương và không vượt chênh lệch cọc gia hạn.");
+    var newTopUp = d.getTopUp().add(amount);
+    if (d.getAmount().add(newTopUp).compareTo(new BigDecimal("999999999999.99")) > 0)
+      throw new BusinessException("Tổng tiền cọc đã thu thêm vượt giới hạn lưu trữ.");
+    d.setTopUp(newTopUp);
+    record(d, d.getRoom().getLandlord(), "RENEWAL_TOP_UP", "Đã nhận thêm cọc gia hạn · " + reason.strip(), amount);
+  }
+
+  public Long openRefund(Long id, Long landlord, BigDecimal amount) {
+    var d = locked(id);
+    access.owner(d.getRoom(), landlord);
+    if (activeRefund(id).isPresent())
+      throw new BusinessException("Đã có phiếu hoàn cọc đang xử lý.");
+    if (amount == null || amount.signum() <= 0 || amount.stripTrailingZeros().scale() > 0
+        || amount.compareTo(refundable(d)) > 0)
+      throw new BusinessException("Số tiền hoàn phải là số nguyên đồng, dương và không vượt số dư cọc.");
+    var bank = banks.findByOwnerIdAndPreferredTrue(d.getRequest().getTenant().getId())
+        .filter(b -> "VERIFIED".equals(b.getState()))
+        .orElseThrow(() -> new BusinessException("Người thuê cần có tài khoản nhận tiền đã được duyệt."));
+    var refund = new DepositRefund();
+    refund.setDeposit(d);
+    refund.setBank(bank.getBank());
+    refund.setAccountNumber(bank.getAccountNumber());
+    refund.setHolder(bank.getHolder());
+    refund.setAmount(amount.setScale(0));
+    refund.setReference("HC" + UUID.randomUUID().toString().replace("-", "").substring(0, 18).toUpperCase(Locale.ROOT));
+    refund.setState(DepositRefund.State.OPEN);
+    refunds.save(refund);
+    record(d, d.getRoom().getLandlord(), "REFUND_OPEN", "Đã tạo phiếu hoàn " + refund.getReference(), amount);
+    return refund.getId();
+  }
+
+  public record RefundView(Long id, Long depositId, String title, BigDecimal amount, String reference,
+      String bank, String number, String holder, String state, String bankReference, String note) {}
+
+  @Transactional(readOnly = true)
+  public RefundView refund(Long id, Long actor, Role role) {
+    return refundView(authorizedRefund(id, actor, role));
+  }
+
+  static RefundView refundView(DepositRefund r) {
+    return new RefundView(r.getId(), r.getDeposit().getId(), r.getDeposit().getRequest().getTitleSnapshot(),
+        r.getAmount(), r.getReference(), r.getBank(), r.getAccountNumber(), r.getHolder(),
+        r.getState().name(), r.getBankReference(), r.getNote());
+  }
+
+  @Transactional(readOnly = true)
+  public byte[] refundQr(Long id, Long owner) {
+    var r = authorizedRefund(id, owner, Role.LANDLORD);
+    if (r.getState() != DepositRefund.State.OPEN) throw changed();
+    return VietQr.png(r);
+  }
+
+  private Optional<DepositRefund> activeRefund(Long depositId) {
+    return refunds.findByDepositIdAndStateIn(depositId, PENDING_REFUND);
+  }
+
+  private DepositRefund authorizedRefund(Long id, Long actor, Role role) {
+    var r = refunds.findById(id).orElseThrow(AccessService::missing);
+    if (role == Role.LANDLORD) access.owner(r.getDeposit().getRoom(), actor);
+    else tenant(r.getDeposit(), actor);
+    return r;
+  }
+
+  public void completeRefundStep(Long id, Long actor, Role role, String step, String value) {
+    var d = locked(refunds.depositIdFor(id).orElseThrow(AccessService::missing));
+    var r = authorizedRefund(id, actor, role);
+    var state = r.getState();
+    var account = access.role(actor, role);
+    String ref = r.getReference();
+    if (role == Role.LANDLORD && "report".equals(step)
+        && (state == DepositRefund.State.OPEN || state == DepositRefund.State.DISPUTED)) {
+      if (value == null || !value.strip().matches("[a-zA-Z0-9._/-]{3,64}"))
+        throw new BusinessException("Nhập mã giao dịch từ ứng dụng ngân hàng.");
+      r.setBankReference(value.strip());
+      r.setState(DepositRefund.State.REPORTED);
+      record(d, account, "REFUND_SENT", "Chủ trọ báo đã chuyển khoản cho phiếu " + ref, r.getAmount());
+    } else if (role == Role.TENANT && "receive".equals(step) && state == DepositRefund.State.REPORTED) {
+      r.setState(DepositRefund.State.RECEIVED);
+      settle(d, account, "REFUND", r.getAmount(), ref + " · " + r.getBankReference());
+    } else if (role == Role.TENANT && "dispute".equals(step) && state == DepositRefund.State.REPORTED) {
+      RentalService.checkReason(value);
+      r.setNote(value.strip());
+      r.setState(DepositRefund.State.DISPUTED);
+      record(d, account, "REFUND_DISPUTED", "Chưa nhận khoản hoàn " + ref + " · " + value.strip(), r.getAmount());
+    } else if (role == Role.LANDLORD && "cancel".equals(step)
+        && (state == DepositRefund.State.OPEN || state == DepositRefund.State.DISPUTED)) {
+      RentalService.checkReason(value);
+      r.setNote(value.strip());
+      r.setState(DepositRefund.State.CANCELLED);
+      record(d, account, "REFUND_CANCELLED", "Hủy phiếu " + ref + " · " + value.strip(), r.getAmount());
+    } else {
+      throw changed();
+    }
   }
 
   private void record(RentalDeposit d, Account actor, String kind, String detail, BigDecimal amount) {

@@ -19,14 +19,18 @@ public class PayoutService {
   private final AccessService access;
   private final PasswordEncoder passwords;
 
-  private void authenticate(Long owner, String password) {
+  private void authenticate(Long owner, Role role, String password) {
     accounts.lock(owner).orElseThrow(AccessService::missing);
-    if (!passwords.matches(password, access.role(owner, Role.LANDLORD).getPasswordHash()))
+    if (!passwords.matches(password, access.role(owner, role).getPasswordHash()))
       throw new BusinessException("Mật khẩu xác nhận không đúng.");
   }
 
   public PayoutAccount register(Long owner, String bank, String number, String name, String password) {
-    authenticate(owner, password);
+    return register(owner, Role.LANDLORD, bank, number, name, password);
+  }
+
+  public PayoutAccount register(Long owner, Role role, String bank, String number, String name, String password) {
+    authenticate(owner, role, password);
     if (!VietQr.BANKS.containsKey(bank) || !number.matches("[0-9]{4,19}")
         || !name.strip().matches("[\\p{L}\\p{M}0-9 .&'-]{2,100}"))
       throw new BusinessException("Kiểm tra ngân hàng, số tài khoản và tên người thụ hưởng.");
@@ -55,7 +59,11 @@ public class PayoutService {
   }
 
   public void prefer(Long owner, Long id, String password) {
-    authenticate(owner, password);
+    prefer(owner, Role.LANDLORD, id, password);
+  }
+
+  public void prefer(Long owner, Role role, Long id, String password) {
+    authenticate(owner, role, password);
     var b = banks.findById(id).orElseThrow(AccessService::missing);
     if (!b.getOwnerId().equals(owner) || !"VERIFIED".equals(b.getState())) throw AccessService.forbidden();
     banks.findByOwnerIdAndPreferredTrue(owner).ifPresent(previous -> previous.setPreferred(false));
@@ -64,7 +72,11 @@ public class PayoutService {
   }
 
   public List<PayoutAccount> mine(Long id) {
-    access.role(id, Role.LANDLORD);
+    return mine(id, Role.LANDLORD);
+  }
+
+  public List<PayoutAccount> mine(Long id, Role role) {
+    access.role(id, role);
     return banks.findByOwnerIdOrderByIdDesc(id);
   }
 

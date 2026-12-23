@@ -5,23 +5,22 @@
 <header th:replace="~{fragments/layout :: header}"></header>
 <main class="container commerce">
 <div th:replace="~{fragments/layout :: notices}"></div>
-<div class="page-heading"><p class="eyebrow">VIETQR</p><h1 th:text="${owner ? 'Tài khoản và đối soát' : 'Lịch sử chuyển khoản'}"></h1></div>
-<th:block th:if="${owner}">
+<div class="page-heading"><p class="eyebrow">VIETQR</p><h1 th:text="${owner ? 'Tài khoản và đối soát' : 'Ngân hàng và chuyển khoản'}"></h1></div>
   <section class="panel">
-    <h2>Tài khoản nhận tiền</h2>
+    <h2 th:text="${owner ? 'Tài khoản nhận tiền' : 'Tài khoản nhận hoàn cọc'}"></h2>
     <p>Tài khoản mặc định áp dụng cho mã mới. Mã đã cấp giữ nguyên người nhận.</p>
-    <p class="muted" th:text="${autoMatch ? 'Gói hỗ trợ tự động đối soát khi đã kết nối SePay.' : 'Đối chiếu thủ công bằng sao kê. Gói Chuyên nghiệp và Doanh nghiệp hỗ trợ SePay.'}"></p>
+    <p class="muted" th:if="${owner}" th:text="${autoMatch ? 'Gói hỗ trợ tự động đối soát khi đã kết nối SePay.' : 'Đối chiếu thủ công bằng sao kê. Gói Chuyên nghiệp và Doanh nghiệp hỗ trợ SePay.'}"></p>
     <article th:each="b : ${accounts}">
       <h3 th:text="${'#' + b.id + ' · ' + b.bank + ' · ' + b.accountNumber + ' · ' + b.holder}"></h3>
       <span class="badge" th:text="${b.preferred ? 'Mặc định' : @labels.get(b.state)}"></span>
       <p th:text="${b.reviewNote}"></p>
-      <form th:if="${!b.preferred and b.state=='VERIFIED'}" method="post" th:action="@{/landlord/transfers/accounts/{id}/prefer(id=${b.id})}" data-confirm="Dùng tài khoản này cho mã mới?">
+      <form th:if="${!b.preferred and b.state=='VERIFIED'}" method="post" th:action="${owner} ? @{/landlord/transfers/accounts/{id}/prefer(id=${b.id})} : @{/tenant/transfers/accounts/{id}/prefer(id=${b.id})}" data-confirm="Dùng tài khoản này cho mã mới?">
         <label>Mật khẩu xác nhận<input type="password" name="password" autocomplete="current-password" required></label>
         <button>Đặt mặc định</button>
       </form>
     </article>
     <details><summary>Thêm tài khoản</summary>
-      <form th:action="@{/landlord/transfers/accounts}" method="post" data-confirm="Gửi tài khoản để đối chiếu?">
+      <form th:action="${owner} ? @{/landlord/transfers/accounts} : @{/tenant/transfers/accounts}" method="post" data-confirm="Gửi tài khoản để đối chiếu?">
         <div class="form-grid">
           <label>Ngân hàng<select name="bank"><option th:each="b : ${banks}" th:text="${b}"></option></select></label>
           <label>Số tài khoản<input name="number" inputmode="numeric" pattern="[0-9]{4,19}" required></label>
@@ -32,6 +31,7 @@
       </form>
     </details>
   </section>
+<th:block th:if="${owner}">
   <section class="panel" th:if="${!receipts.isEmpty()}">
     <h2>Tiền báo có qua SePay</h2>
     <article th:each="r : ${receipts}">

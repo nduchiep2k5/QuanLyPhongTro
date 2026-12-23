@@ -59,10 +59,6 @@ public final class Forms {
     @NotNull private Long categoryId;
 
     @NotBlank
-    @Size(max = 40)
-    private String code;
-
-    @NotBlank
     @Size(max = 100)
     private String province;
 
@@ -148,6 +144,8 @@ public final class Forms {
   @Getter
   @Setter
   public static class ContractDraft {
+    private LocalDate termEndDate;
+
     @NotBlank
     @Size(max = 50000)
     private String content;
@@ -177,7 +175,9 @@ public final class Forms {
     @Pattern(regexp = "\\d{4}-(0[1-9]|1[0-2])")
     private String period;
 
-    @NotNull
+    private boolean advanceBilling;
+    private LocalDate requestedDueDate;
+
     @DecimalMin("0")
     @DecimalMax("99999999999.999")
     private BigDecimal electricityStart;

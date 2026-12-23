@@ -131,6 +131,8 @@ public class RentalService {
           throw new BusinessException("Hồ sơ không chờ nhận phòng.");
         if (date == null || date.isAfter(today()) || date.isBefore(t.getPlannedStartDate()))
           throw new BusinessException("Ngày nhận phòng phải từ ngày dự kiến và không ở tương lai.");
+        if (t.getContractEndDate() != null && t.getContractEndDate().isBefore(date))
+          throw new BusinessException("Ngày nhận phòng không thể sau ngày hết hạn đã xác nhận.");
         t.setActualStartDate(date);
         t.setStatus(TenancyStatus.ACTIVE);
         room.setStatus(RoomStatus.OCCUPIED);

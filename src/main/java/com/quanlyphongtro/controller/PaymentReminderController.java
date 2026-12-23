@@ -2,6 +2,7 @@ package com.quanlyphongtro.controller;
 
 import com.quanlyphongtro.service.AuthService;
 import com.quanlyphongtro.service.PaymentReminderService;
+import com.quanlyphongtro.service.RentalContractService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Controller;
@@ -14,11 +15,14 @@ public class PaymentReminderController {
   private final AuthService auth;
   private final com.quanlyphongtro.service.DepositQueryService deposits;
   private final PaymentReminderService reminders;
+  private final RentalContractService contracts;
 
   @GetMapping("/tenant/notifications")
   String notifications(Authentication authentication, Model model) {
-    model.addAttribute("depositAlerts", deposits.alerts(auth.current(authentication).getId()));
-    model.addAttribute("notifications", reminders.notificationsForTenant(auth.current(authentication).getId()));
+    Long tenantId = auth.current(authentication).getId();
+    model.addAttribute("contractAlerts", contracts.alertsForTenant(tenantId));
+    model.addAttribute("depositAlerts", deposits.alerts(tenantId));
+    model.addAttribute("notifications", reminders.notificationsForTenant(tenantId));
     return "billing/notifications";
   }
 }

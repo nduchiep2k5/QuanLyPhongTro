@@ -10,6 +10,7 @@ public final class Views {
   public record RoomCard(
       Long id,
       Long listingId,
+      String code,
       String title,
       String description,
       String category,
@@ -64,6 +65,7 @@ public final class Views {
       LocalDate plannedStartDate,
       LocalDate actualStartDate,
       LocalDate endDate,
+      LocalDate contractEndDate,
       BigDecimal rent,
       String address,
       String depositStatus,

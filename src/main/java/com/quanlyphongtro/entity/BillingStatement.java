@@ -27,6 +27,12 @@ public class BillingStatement extends BaseEntity {
   @Column(nullable = false)
   private LocalDate periodStart;
 
+  private LocalDate meterPeriod;
+
+  private boolean advanceBilling;
+  private boolean closingUtilities;
+  private LocalDate requestedDueDate;
+
   @Column(nullable = false, precision = 14, scale = 3)
   private BigDecimal electricityStart;
 

@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head}"></head>
+<body>
+<header th:replace="~{fragments/layout :: header}"></header>
+<main class="container">
+  <div th:replace="~{fragments/layout :: notices}"></div>
+  <h1>Phiếu hoàn cọc</h1>
+  <article class="panel">
+    <h2 th:text="${refund.title}"></h2>
+    <p th:switch="${refund.state}">
+      <strong th:case="'OPEN'">Chờ chuyển khoản</strong>
+      <strong th:case="'REPORTED'">Chờ người thuê xác nhận</strong>
+      <strong th:case="'DISPUTED'">Người thuê báo chưa nhận</strong>
+      <strong th:case="'RECEIVED'">Đã nhận tiền</strong>
+      <strong th:case="'CANCELLED'">Đã hủy</strong>
+    </p>
+    <dl>
+      <dt>Số tiền hoàn</dt><dd th:text="${@labels.money(refund.amount)}"></dd>
+      <dt>Tài khoản nhận</dt><dd th:text="${refund.bank + ' · ' + refund.number + ' · ' + refund.holder}"></dd>
+      <dt>Nội dung chuyển khoản</dt><dd th:text="${refund.reference}"></dd>
+      <th:block th:if="${refund.bankReference}">
+        <dt>Mã giao dịch ngân hàng</dt><dd th:text="${refund.bankReference}"></dd>
+      </th:block>
+      <th:block th:if="${refund.note}">
+        <dt>Ghi chú</dt><dd th:text="${refund.note}"></dd>
+      </th:block>
+    </dl>
+    <div th:if="${owner and refund.state == 'OPEN'}">
+      <p>Quét mã bằng ứng dụng ngân hàng và kiểm tra tên người nhận, số tiền trước khi chuyển.</p>
+      <img th:src="@{/landlord/deposits/refunds/{id}/qr.png(id=${refund.id})}" alt="Mã VietQR hoàn cọc" width="240" height="240">
+    </div>
+    <form th:if="${owner and (refund.state == 'OPEN' or refund.state == 'DISPUTED')}" method="post"
+          th:action="@{/landlord/deposits/refunds/{id}/report(id=${refund.id})}">
+      <label>Mã giao dịch trên sao kê<input name="value" minlength="3" maxlength="64" required></label>
+      <button th:text="${refund.state == 'OPEN' ? 'Tôi đã chuyển khoản' : 'Gửi lại thông tin đối soát'}"></button>
+    </form>
+    <form th:if="${owner and (refund.state == 'OPEN' or refund.state == 'DISPUTED')}" method="post"
+          th:action="@{/landlord/deposits/refunds/{id}/cancel(id=${refund.id})}"
+          data-confirm="Bạn đã kiểm tra sao kê và giao dịch hoàn tiền chưa chuyển thành công?">
+      <label>Lý do hủy phiếu<input name="value" maxlength="1000" required></label>
+      <button class="secondary">Hủy phiếu</button>
+    </form>
+    <div th:if="${!owner and refund.state == 'REPORTED'}">
+      <form method="post" th:action="@{/tenant/deposits/refunds/{id}/receive(id=${refund.id})}"
+            data-confirm="Bạn đã kiểm tra tài khoản và nhận đủ số tiền trên phiếu?">
+        <button>Xác nhận đã nhận tiền</button>
+      </form>
+      <form method="post" th:action="@{/tenant/deposits/refunds/{id}/dispute(id=${refund.id})}">
+        <label>Nội dung cần đối soát<input name="value" maxlength="1000" required></label>
+        <button class="secondary">Báo chưa nhận tiền</button>
+      </form>
+    </div>
+  </article>
+  <a th:href="${owner} ? @{/landlord/deposits} : @{/tenant/deposits}">Quay lại tiền cọc</a>
+</main>
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+<script th:src="@{/js/app.js}" defer></script>
+</body>
+</html>

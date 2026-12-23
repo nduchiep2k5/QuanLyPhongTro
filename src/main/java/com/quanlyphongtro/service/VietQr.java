@@ -23,11 +23,15 @@ public final class VietQr {
   }
 
   public static String payload(PayoutAccount bank, BankTransfer transfer) {
-    String recipient = field("00", BANKS.get(bank.getBank())) + field("01", bank.getAccountNumber());
+    return payload(bank.getBank(), bank.getAccountNumber(), transfer.getAmount(), transfer.getReference());
+  }
+
+  private static String payload(String bank, String account, java.math.BigDecimal amount, String reference) {
+    String recipient = field("00", BANKS.get(bank)) + field("01", account);
     String merchant = field("00", "A000000727") + field("01", recipient) + field("02", "QRIBFTTA");
     String data = "000201010212" + field("38", merchant) + "5303704"
-        + field("54", transfer.getAmount().toBigIntegerExact().toString()) + "5802VN"
-        + field("62", field("08", transfer.getReference())) + "6304";
+        + field("54", amount.toBigIntegerExact().toString()) + "5802VN"
+        + field("62", field("08", reference)) + "6304";
     int crc = 0xffff;
     for (char c : data.toCharArray()) {
       crc ^= c << 8;
@@ -38,8 +42,16 @@ public final class VietQr {
   }
 
   static byte[] png(PayoutAccount bank, BankTransfer transfer) {
+    return png(payload(bank, transfer));
+  }
+
+  static byte[] png(DepositRefund refund) {
+    return png(payload(refund.getBank(), refund.getAccountNumber(), refund.getAmount(), refund.getReference()));
+  }
+
+  private static byte[] png(String payload) {
     try {
-      var matrix = new QRCodeWriter().encode(payload(bank, transfer), BarcodeFormat.QR_CODE, 360, 360);
+      var matrix = new QRCodeWriter().encode(payload, BarcodeFormat.QR_CODE, 360, 360);
       var image = new BufferedImage(360, 360, BufferedImage.TYPE_BYTE_BINARY);
       for (int x = 0; x < 360; x++)
         for (int y = 0; y < 360; y++) image.setRGB(x, y, matrix.get(x, y) ? 0 : 0xffffff);

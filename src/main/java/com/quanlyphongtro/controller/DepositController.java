@@ -1,6 +1,8 @@
 package com.quanlyphongtro.controller;
 
 import com.quanlyphongtro.exception.BusinessException;
+import com.quanlyphongtro.enums.Role;
+import org.springframework.http.*;
 import com.quanlyphongtro.service.*;
 import jakarta.servlet.http.HttpServletRequest;
 import java.math.BigDecimal;
@@ -64,5 +66,56 @@ public class DepositController {
     deposits.settle(id, auth.current(a).getId(), version, action, new BigDecimal(amount), reason);
     flash.addFlashAttribute("success", "Đã ghi nhận giao dịch tiền cọc.");
     return "redirect:/landlord/deposits";
+  }
+
+  @PostMapping("/landlord/deposits/{id}/top-up")
+  String topUp(@PathVariable Long id, @RequestParam long version, @RequestParam BigDecimal amount,
+      @RequestParam String reason, Authentication a, RedirectAttributes flash) {
+    deposits.confirmTopUp(id, auth.current(a).getId(), version, amount, reason);
+    flash.addFlashAttribute("success", "Đã ghi nhận cọc gia hạn thu bổ sung.");
+    return "redirect:/landlord/deposits";
+  }
+
+  @PostMapping("/landlord/deposits/{id}/refunds")
+  String openRefund(@PathVariable Long id, @RequestParam BigDecimal amount, Authentication a) {
+    return "redirect:/landlord/deposits/refunds/" + deposits.openRefund(id, auth.current(a).getId(), amount);
+  }
+
+  @GetMapping("/landlord/deposits/refunds/{id}")
+  String landlordRefund(@PathVariable Long id, Authentication a, Model model) {
+    return showRefund(id, a, model, Role.LANDLORD);
+  }
+
+  @GetMapping("/tenant/deposits/refunds/{id}")
+  String tenantRefund(@PathVariable Long id, Authentication a, Model model) {
+    return showRefund(id, a, model, Role.TENANT);
+  }
+
+  private String showRefund(Long id, Authentication a, Model model, Role role) {
+    model.addAttribute("owner", role == Role.LANDLORD);
+    model.addAttribute("refund", deposits.refund(id, auth.current(a).getId(), role));
+    return "rental/refund";
+  }
+
+  @GetMapping("/landlord/deposits/refunds/{id}/qr.png")
+  ResponseEntity<byte[]> refundQr(@PathVariable Long id, Authentication a) {
+    return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.IMAGE_PNG)
+        .body(deposits.refundQr(id, auth.current(a).getId()));
+  }
+
+  @PostMapping("/landlord/deposits/refunds/{id}/{step:report|cancel}")
+  String landlordRefundStep(@PathVariable Long id, @PathVariable String step,
+      @RequestParam String value, Authentication a, RedirectAttributes flash) {
+    deposits.completeRefundStep(id, auth.current(a).getId(), Role.LANDLORD, step, value);
+    flash.addFlashAttribute("success", "Đã cập nhật phiếu hoàn cọc.");
+    return "redirect:/landlord/deposits/refunds/" + id;
+  }
+
+  @PostMapping("/tenant/deposits/refunds/{id}/{step:receive|dispute}")
+  String tenantRefundStep(@PathVariable Long id, @PathVariable String step,
+      @RequestParam(required = false) String value, Authentication a, RedirectAttributes flash) {
+    deposits.completeRefundStep(id, auth.current(a).getId(), Role.TENANT, step, value);
+    flash.addFlashAttribute("success", "Đã cập nhật phiếu hoàn cọc.");
+    return "redirect:/tenant/deposits/refunds/" + id;
   }
 }

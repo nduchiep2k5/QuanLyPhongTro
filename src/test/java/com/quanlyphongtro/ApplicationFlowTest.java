@@ -91,7 +91,6 @@ class ApplicationFlowTest {
     categories.save(c);
     var f = new Forms.RoomForm();
     f.setCategoryId(c.getId());
-    f.setCode("P" + System.nanoTime());
     f.setProvince("Hà Nội");
     f.setWard("Minh Khai");
     f.setAddressLine("Địa chỉ kiểm thử");
@@ -128,6 +127,36 @@ class ApplicationFlowTest {
     f.setMessage("Tôi muốn thuê phòng");
     rentals.send(roomId, a.getId(), f);
     return rentals.requests(a.getId(), false).get(0).id();
+  }
+
+  @Test
+  void roomCreationSkipsLegacyCodesAcrossOwnersAndSavesMapCoordinates() throws Exception {
+    long firstCandidate = rooms.nextRoomCodeNumber() + 1;
+    String legacyCode = String.format(Locale.ROOT, "pt-%06d", firstCandidate);
+    tx.executeWithoutResult(status -> rooms.findById(roomId).orElseThrow().setCode(legacyCode));
+    var form = query.edit(roomId, owner.getId());
+
+    mvc.perform(multipart("/landlord/rooms/save")
+            .param("categoryId", form.getCategoryId().toString())
+            .param("province", "Hà Nội").param("ward", "Minh Khai")
+            .param("addressLine", "Địa chỉ kiểm thử bản đồ")
+            .param("area", "22").param("title", "Phòng có tọa độ")
+            .param("description", "Phòng mới để kiểm thử")
+            .param("monthlyRent", "2500000").param("code", legacyCode)
+            .param("latitude", "21.028511").param("longitude", "105.854167")
+            .with(user(otherOwner.getEmail()).roles("LANDLORD")).with(csrf()))
+        .andExpect(redirectedUrl("/landlord/rooms"));
+
+    var created = rooms.findByLandlordIdOrderByCreatedAtDesc(otherOwner.getId()).getFirst();
+    assertThat(created.getCode()).isEqualTo(String.format(Locale.ROOT, "PT-%06d", firstCandidate + 1));
+    assertThat(created.getLatitude()).isEqualByComparingTo("21.028511");
+    assertThat(created.getLongitude()).isEqualByComparingTo("105.854167");
+    assertThat(rooms.findById(roomId).orElseThrow().getCode()).isEqualTo(legacyCode);
+
+    var edit = query.edit(created.getId(), otherOwner.getId());
+    edit.setTitle("Phòng đã cập nhật");
+    listingService.save(otherOwner.getId(), edit, List.of());
+    assertThat(rooms.findById(created.getId()).orElseThrow().getCode()).isEqualTo(created.getCode());
   }
 
   @Test
@@ -422,6 +451,165 @@ class ApplicationFlowTest {
         .doesNotContainAnyElementsOf(second.getContent().stream().map(v -> v.id()).toList());
     assertThat(geoSearch(new BigDecimal("1"), new BigDecimal("3000000"), "Phú Thọ",
         base.getCategory().getId(), "nearest", 0).getTotalElements()).isZero();
+  }
+
+  @Test
+  void renewalUsesTemplateAndActivatesRentAndDepositOnlyAfterBothSign() throws Exception {
+    var booked = reserved();
+    Long id = tenancies.findByRoomLandlordIdOrderByCreatedAtDesc(owner.getId()).getFirst().getId();
+    deposits.cash(booked.getId(), owner.getId());
+    LocalDate today = RentalService.today();
+    LocalDate lastTerm = YearMonth.from(today).minusMonths(1).atEndOfMonth();
+    var first = contractService.createDraft(id, owner.getId(), today.plusMonths(1)).current();
+    assertThat(first.content()).contains("CỘNG HÒA XÃ HỘI", "TRÁCH NHIỆM CHUNG", "Tiền điện");
+    contractService.sign(id, owner.getId(), Role.LANDLORD, contractSignature("DemoPassword123", first));
+    contractService.sign(id, tenant.getId(), Role.TENANT, contractSignature("DemoPassword123", first));
+    assertThat(tenancies.findById(id).orElseThrow().getContractEndDate()).isEqualTo(today.plusMonths(1));
+
+    // Simulate an existing term that expired before the current billing month.
+    tx.executeWithoutResult(status -> {
+      var t = tenancies.findById(id).orElseThrow();
+      t.setActualStartDate(lastTerm.minusMonths(2));
+      t.setContractEndDate(lastTerm);
+    });
+    var nextEnd = today.plusMonths(6);
+    contractService.requestRenewal(id, tenant.getId(), nextEnd);
+    var request = contractService.view(id, owner.getId(), Role.LANDLORD).renewals().getFirst();
+    mvc.perform(get("/landlord/tenancies/" + id + "/contract").with(user(owner.getEmail()).roles("LANDLORD")))
+        .andExpect(status().isOk()).andExpect(content().string(org.hamcrest.Matchers.containsString("Tạo phụ lục gia hạn")));
+    contractService.decideRenewal(id, owner.getId(), request.id(), true,
+        new BigDecimal("2900000"), new BigDecimal("1500000"), null);
+    var addendum = contractService.view(id, owner.getId(), Role.LANDLORD).current();
+    assertThat(addendum.content()).contains("PHỤ LỤC GIA HẠN", nextEnd.toString());
+    var period = YearMonth.from(today);
+    var bill = billing.createDraft(id, owner.getId(), billingDraft(period, "0", "0", "0", "0", 1));
+    contractService.sign(id, owner.getId(), Role.LANDLORD, contractSignature("DemoPassword123", addendum));
+    assertThat(tenancies.findById(id).orElseThrow().getContractEndDate()).isEqualTo(lastTerm);
+    assertThat(billing.view(bill, owner.getId(), Role.LANDLORD).rentAmount()).isEqualByComparingTo("2500000");
+    contractService.sign(id, tenant.getId(), Role.TENANT, contractSignature("DemoPassword123", addendum));
+    billing.issue(bill, owner.getId());
+    assertThat(tenancies.findById(id).orElseThrow().getContractEndDate()).isEqualTo(nextEnd);
+    assertThat(billing.view(bill, owner.getId(), Role.LANDLORD).rentAmount()).isEqualByComparingTo("2900000");
+    var currentDeposit = deposit(booked.getId());
+    deposits.confirmTopUp(booked.getId(), owner.getId(), currentDeposit.getVersion(),
+        new BigDecimal("300000"), "Đã nhận bổ sung");
+    assertThat(deposit(booked.getId()).balance()).isEqualByComparingTo("1500000");
+    mvc.perform(get("/tenant/tenancies").with(user(tenant.getEmail()).roles("TENANT")))
+        .andExpect(status().isOk()).andExpect(content().string(org.hamcrest.Matchers.containsString(nextEnd.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy")))));
+  }
+
+  @Test
+  void billingCarriesElectricityAndSeparatesAdvanceAndClosingPeriods() throws Exception {
+    tx.executeWithoutResult(status -> listings.findByRoomId(roomId).orElseThrow()
+        .setElectricityUnitPrice(new BigDecimal("3500")));
+    Long id = activeTenancy(roomId, tenant);
+    var period = YearMonth.from(RentalService.today());
+    tx.executeWithoutResult(status -> tenancies.findById(id).orElseThrow()
+        .setActualStartDate(period.minusMonths(1).atDay(1)));
+    var previous = billingDraft(period.minusMonths(1), "12", "12", "4", "4", 1);
+    previous.setAdvanceBilling(true);
+    billing.issue(billing.createDraft(id, owner.getId(), previous), owner.getId());
+
+    mvc.perform(get("/landlord/billing/reading-suggestion")
+            .param("tenancyId", id.toString()).param("period", period.toString())
+            .with(user(owner.getEmail()).roles("LANDLORD")))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.electricityStart").value(12))
+        .andExpect(jsonPath("$.advanceBilling").value(true));
+
+    var current = billingDraft(period, "0", "20", "4", "7", 1);
+    current.setElectricityStart(null);
+    current.setAdvanceBilling(true);
+    current.setRequestedDueDate(period.atDay(12));
+    Long bill = billing.createDraft(id, owner.getId(), current);
+    billing.issue(bill, owner.getId());
+    var statement = billing.view(bill, owner.getId(), Role.LANDLORD);
+    assertThat(statement.meterPeriod()).isEqualTo(period.minusMonths(1).toString());
+    assertThat(statement.electricityStart()).isEqualByComparingTo("12");
+    assertThat(statement.dueDate()).isEqualTo(period.atDay(12));
+
+    rentals.tenancy(id, owner.getId(), "end", RentalService.today(), "Trả phòng", false);
+    mvc.perform(get("/landlord/billing").with(user(owner.getEmail()).roles("LANDLORD")))
+        .andExpect(status().isOk()).andExpect(content().string(org.hamcrest.Matchers.containsString("Điện nước khi trả phòng")));
+    var closing = billingDraft(period, "0", "22", "7", "8", 1);
+    closing.setElectricityStart(null);
+    Long finalBill = billing.createClosingDraft(id, owner.getId(), closing);
+    mvc.perform(get("/landlord/billing/" + finalBill).with(user(owner.getEmail()).roles("LANDLORD")))
+        .andExpect(status().isOk());
+    billing.issue(finalBill, owner.getId());
+    var finalStatement = billing.view(finalBill, owner.getId(), Role.LANDLORD);
+    assertThat(finalStatement.meterPeriod()).isEqualTo(period.toString());
+    assertThat(finalStatement.electricityStart()).isEqualByComparingTo("20");
+    assertThat(finalStatement.electricityAmount()).isEqualByComparingTo("7000");
+    assertThat(finalStatement.rentAmount()).isZero();
+    assertThat(finalStatement.serviceFeeAmount()).isZero();
+    assertThat(billing.closingTenancies(owner.getId())).isEmpty();
+  }
+
+  @Test
+  void switchingToAdvanceBillingDoesNotChargeTheSameMeterPeriodTwice() {
+    Long id = activeTenancy(roomId, tenant);
+    var current = YearMonth.from(RentalService.today());
+    tx.executeWithoutResult(status -> {
+      tenancies.findById(id).orElseThrow().setActualStartDate(current.minusMonths(1).atDay(1));
+      listings.findByRoomId(roomId).orElseThrow().setElectricityUnitPrice(new BigDecimal("3500"));
+    });
+    var previous = billingDraft(current.minusMonths(1), "10", "12", "2", "4", 1);
+    billing.issue(billing.createDraft(id, owner.getId(), previous), owner.getId());
+    var firstAdvance = billingDraft(current, "12", "14", "4", "6", 1);
+    firstAdvance.setAdvanceBilling(true);
+    Long statementId = billing.createDraft(id, owner.getId(), firstAdvance);
+    billing.issue(statementId, owner.getId());
+    var statement = billing.view(statementId, owner.getId(), Role.LANDLORD);
+    assertThat(statement.utilitiesAlreadyBilled()).isTrue();
+    assertThat(statement.electricityAmount()).isZero();
+    assertThat(statement.waterAmount()).isZero();
+    assertThat(statement.rentAmount()).isEqualByComparingTo("2500000");
+    assertThat(statement.dueDate()).isEqualTo(current.atDay(5));
+  }
+
+  @Test
+  void refundQrReservesBalanceAndRequiresTheTenantToConfirm() throws Exception {
+    var booked = reserved();
+    Long id = tenancies.findByRoomLandlordIdOrderByCreatedAtDesc(owner.getId()).getFirst().getId();
+    deposits.cash(booked.getId(), owner.getId());
+    var contract = contractService.createDraft(id, owner.getId()).current();
+    contractService.sign(id, owner.getId(), Role.LANDLORD, contractSignature("DemoPassword123", contract));
+    contractService.sign(id, tenant.getId(), Role.TENANT, contractSignature("DemoPassword123", contract));
+    rentals.tenancy(id, owner.getId(), "end", RentalService.today(), "Trả phòng", false);
+    var bank = payouts.register(tenant.getId(), Role.TENANT, "BIDV", "25001303030", "NGUYEN VAN A", "DemoPassword123");
+    var landlordDeposits = get("/landlord/deposits").with(user(owner.getEmail()).roles("LANDLORD"));
+    mvc.perform(landlordDeposits).andExpect(status().isOk())
+        .andExpect(content().string(org.hamcrest.Matchers.containsString("chờ quản trị viên duyệt")))
+        .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString(bank.getAccountNumber()))));
+    payouts.review(admin.getId(), bank.getId(), true, "Đã xác minh");
+    mvc.perform(landlordDeposits).andExpect(status().isOk())
+        .andExpect(content().string(org.hamcrest.Matchers.containsString(bank.getAccountNumber())))
+        .andExpect(content().string(org.hamcrest.Matchers.containsString("Tạo phiếu và xem mã VietQR")));
+    mvc.perform(get("/landlord/deposits").with(user(otherOwner.getEmail()).roles("LANDLORD")))
+        .andExpect(status().isOk())
+        .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString(bank.getAccountNumber()))));
+    mvc.perform(get("/tenant/transfers").with(user(tenant.getEmail()).roles("TENANT")))
+        .andExpect(status().isOk()).andExpect(content().string(org.hamcrest.Matchers.containsString("Tài khoản nhận hoàn cọc")));
+    var refund = deposits.openRefund(booked.getId(), owner.getId(), new BigDecimal("1100000"));
+    mvc.perform(get("/landlord/deposits/refunds/" + refund).with(user(owner.getEmail()).roles("LANDLORD")))
+        .andExpect(status().isOk()).andExpect(content().string(org.hamcrest.Matchers.containsString(bank.getAccountNumber())));
+    mvc.perform(get("/landlord/deposits/refunds/" + refund + "/qr.png").with(user(owner.getEmail()).roles("LANDLORD")))
+        .andExpect(status().isOk()).andExpect(content().contentType("image/png"));
+    assertThatThrownBy(() -> deposits.openRefund(booked.getId(), owner.getId(), BigDecimal.ONE))
+        .isInstanceOf(BusinessException.class);
+    assertThatThrownBy(() -> deposits.settle(booked.getId(), owner.getId(), deposit(booked.getId()).getVersion(),
+        "REFUND", new BigDecimal("100001"), "Hoàn ngoài phiếu")).isInstanceOf(BusinessException.class);
+    deposits.completeRefundStep(refund, owner.getId(), Role.LANDLORD, "report", "BANK123");
+    assertThat(deposit(booked.getId()).getRefunded()).isZero();
+    assertThatThrownBy(() -> deposits.completeRefundStep(refund, otherTenant.getId(), Role.TENANT, "receive", null))
+        .isInstanceOf(BusinessException.class);
+    deposits.completeRefundStep(refund, tenant.getId(), Role.TENANT, "dispute", "Chưa thấy tiền vào");
+    deposits.completeRefundStep(refund, owner.getId(), Role.LANDLORD, "report", "BANK123");
+    deposits.completeRefundStep(refund, tenant.getId(), Role.TENANT, "receive", null);
+    assertThat(deposit(booked.getId()).balance()).isEqualByComparingTo("100000");
+    assertThat(deposits.refund(refund, tenant.getId(), Role.TENANT).state()).isEqualTo("RECEIVED");
+    assertThatThrownBy(() -> deposits.completeRefundStep(refund, tenant.getId(), Role.TENANT, "receive", null))
+        .isInstanceOf(BusinessException.class);
   }
 
   @Test
@@ -1067,6 +1255,7 @@ class ApplicationFlowTest {
   }
 
   @Autowired PayoutService payouts;
+  @Autowired PayoutAccountRepository payoutAccounts;
   @Autowired TransferService transfers;
   @Autowired BankTransferRepository transferRecords;
   @Autowired PlanService plans;
@@ -1076,6 +1265,120 @@ class ApplicationFlowTest {
   @Autowired PlatformPaymentService platform;
   @Autowired ServiceOrderRepository orders;
   @Autowired ListingPromotionRepository promotions;
+
+  @Test
+  void adminOverviewUsesActualMoveInDatesAndLinksToWaitingListings() throws Exception {
+    Long tenancyId = activeTenancy(roomId, tenant);
+    LocalDate day = RentalService.today().minusDays(9);
+    Instant requested = day.atTime(11, 0).atZone(ZoneId.of("Asia/Ho_Chi_Minh")).toInstant();
+    var before = adminService.rentalActivity(admin.getId(), day, day).points().getFirst();
+    tx.executeWithoutResult(status -> {
+      var tenancy = tenancies.findById(tenancyId).orElseThrow();
+      tenancy.getRequest().setCreatedAt(requested);
+      tenancy.setActualStartDate(day);
+      var listing = listings.findByRoomId(roomId).orElseThrow();
+      listing.setModerationStatus(ListingStatus.PENDING_REVIEW);
+      listing.setVisible(false);
+      listing.setTitle("+Phòng, \"chờ duyệt\"");
+      listing.setSubmittedAt(Instant.now().minus(Duration.ofDays(4)));
+      listing.setReviewedAt(Instant.now().minus(Duration.ofDays(5)));
+    });
+    var activity = adminService.rentalActivity(admin.getId(), day, day).points().getFirst();
+    assertThat(activity.first().subtract(before.first())).isEqualByComparingTo("1");
+    assertThat(activity.second().subtract(before.second())).isEqualByComparingTo("1");
+
+    var moderator = user(admin.getEmail()).roles("ADMIN");
+    mvc.perform(get("/admin").param("from", day.toString()).param("to", day.toString()).with(moderator))
+        .andExpect(status().isOk())
+        .andExpect(content().string(org.hamcrest.Matchers.containsString("/admin/listings?waitAge=OVER_THREE_DAYS")));
+    mvc.perform(get("/admin/listings").param("waitAge", "OVER_THREE_DAYS").with(moderator))
+        .andExpect(status().isOk())
+        .andExpect(content().string(org.hamcrest.Matchers.containsString("/admin/listings/" + roomId + "/moderate")));
+    mvc.perform(get("/admin/listings").param("waitAge", "UNDER_DAY").with(moderator))
+        .andExpect(status().isOk())
+        .andExpect(content().string(org.hamcrest.Matchers.not(
+            org.hamcrest.Matchers.containsString("/admin/listings/" + roomId + "/moderate"))));
+
+    var weekly = mvc.perform(get("/admin/rental-activity.csv")
+            .param("from", day.toString()).param("to", day.toString()).with(moderator))
+        .andExpect(status().isOk())
+        .andExpect(header().string("Content-Disposition",
+            "attachment; filename=\"hoat-dong-thue-theo-tuan_" + day + "_" + day + ".csv\""))
+        .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+    assertThat(weekly).startsWith("\uFEFFTừ ngày,Đến ngày,Yêu cầu thuê mới,Bắt đầu thuê thực tế\r\n");
+    assertThat(weekly.lines().skip(1)).containsExactly(
+        "\"%s\",\"%s\",%s,%s".formatted(day, day, activity.first(), activity.second()));
+
+    var waiting = mvc.perform(get("/admin/listings/waiting.csv").param("waitAge", "OVER_THREE_DAYS").with(moderator))
+        .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+    assertThat(waiting).contains("\"'+Phòng, \"\"chờ duyệt\"\"\"", "Trên 3 ngày");
+    mvc.perform(get("/admin/listings/waiting.csv").with(user(owner.getEmail()).roles("LANDLORD")))
+        .andExpect(status().isForbidden());
+  }
+
+  @Test
+  void adminServicesSeparatesRevenueAndFiltersPendingWork() throws Exception {
+    var oldBank = payouts.register(owner.getId(), "BIDV", "00122224444", "HO SO CHO LAU", "DemoPassword123");
+    var newBank = payouts.register(owner.getId(), "BIDV", "00122225555", "HO SO MOI GUI", "DemoPassword123");
+    tx.executeWithoutResult(status -> payoutAccounts.findById(oldBank.getId()).orElseThrow()
+        .setCreatedAt(Instant.now().minus(Duration.ofDays(5))));
+    var before = dashboard.admin(admin.getId());
+    var subscription = serviceIpn("PRO", null, "");
+    vnpayPayments.handleIpn(subscription);
+    var advert = serviceIpn("FEATURED", roomId, "");
+    vnpayPayments.handleIpn(advert);
+    var late = serviceIpn("BUSINESS", null, "");
+    String reviewReference = late.getFirst("vnp_TxnRef");
+    tx.executeWithoutResult(status -> orders.findByReference(reviewReference).orElseThrow()
+        .setExpiresAt(Instant.now().minusSeconds(1)));
+    vnpayPayments.handleIpn(late);
+    var after = dashboard.admin(admin.getId());
+    var currentMonth = after.revenue().points().getLast();
+    var oldMonth = before.revenue().points().getLast();
+    assertThat(currentMonth.first().subtract(oldMonth.first())).isEqualByComparingTo(plans.offer("PRO").price());
+    assertThat(currentMonth.second().subtract(oldMonth.second())).isEqualByComparingTo(plans.offer("FEATURED").price());
+    assertThat(after.reviewCount()).isEqualTo(before.reviewCount() + 1);
+    assertThat(after.review().subtract(before.review())).isEqualByComparingTo(plans.offer("BUSINESS").price());
+
+    var moderator = user(admin.getEmail()).roles("ADMIN");
+    mvc.perform(get("/admin/services").param("bankAge", "OVER_THREE_DAYS").param("reviewOnly", "true")
+            .with(moderator))
+        .andExpect(status().isOk())
+        .andExpect(content().string(org.hamcrest.Matchers.containsString("#service-orders")))
+        .andExpect(content().string(org.hamcrest.Matchers.containsString("/admin/services/accounts/" + oldBank.getId())))
+        .andExpect(content().string(org.hamcrest.Matchers.containsString(reviewReference)))
+        .andExpect(content().string(org.hamcrest.Matchers.not(
+            org.hamcrest.Matchers.containsString("/admin/services/accounts/" + newBank.getId() + "\""))))
+        .andExpect(content().string(org.hamcrest.Matchers.not(
+            org.hamcrest.Matchers.containsString(subscription.getFirst("vnp_TxnRef")))));
+
+    String today = RentalService.today().toString();
+    var orderCsv = mvc.perform(get("/admin/services/orders.csv").param("orderStatus", "PAID")
+            .param("orderFrom", today).param("orderTo", today).with(moderator))
+        .andExpect(status().isOk())
+        .andExpect(header().string("Cache-Control", "no-store"))
+        .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+    assertThat(orderCsv).contains("Số tiền đơn (VND)", "\"Sandbox\"", subscription.getFirst("vnp_TxnRef"),
+        advert.getFirst("vnp_TxnRef")).doesNotContain(reviewReference);
+    var noOrders = mvc.perform(get("/admin/services/orders.csv").param("orderStatus", "PAID")
+            .param("orderTo", "2000-01-01").with(moderator))
+        .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+    assertThat(noOrders.lines().count()).isEqualTo(1);
+
+    var monthly = mvc.perform(get("/admin/services/revenue.csv").with(moderator))
+        .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+    assertThat(monthly.lines().count()).isEqualTo(7);
+    assertThat(monthly.lines().toList().getLast()).isEqualTo("\"%s\",%s,%s,%s,\"Sandbox\"".formatted(
+        YearMonth.from(currentMonth.from()), currentMonth.first().stripTrailingZeros().toPlainString(),
+        currentMonth.second().stripTrailingZeros().toPlainString(),
+        currentMonth.first().add(currentMonth.second()).stripTrailingZeros().toPlainString()));
+
+    var bankCsv = mvc.perform(get("/admin/services/banks/waiting.csv").param("bankAge", "OVER_THREE_DAYS")
+            .with(moderator))
+        .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+    assertThat(bankCsv).contains("\"****4444\"", "Trên 3 ngày")
+        .doesNotContain(oldBank.getAccountNumber(), owner.getEmail(), "HO SO CHO LAU", "****5555");
+  }
 
   private Long bank(String number) {
     var b = payouts.register(owner.getId(), "BIDV", number, "NGUYEN VAN A", "DemoPassword123");
@@ -1259,12 +1562,9 @@ class ApplicationFlowTest {
     var other = query.edit(roomId, owner.getId());
     form.setRoomId(null);
     other.setRoomId(null);
-    form.setCode("CAP1");
-    other.setCode("CAP2");
     var first = listingService.save(owner.getId(), form, List.of());
     var third = query.edit(roomId, owner.getId());
     third.setRoomId(null);
-    third.setCode("CAP3");
     var start = new CountDownLatch(1);
     try (var pool = Executors.newFixedThreadPool(2)) {
       var futures = List.of(other, third).stream().map(candidate -> pool.submit(() -> {

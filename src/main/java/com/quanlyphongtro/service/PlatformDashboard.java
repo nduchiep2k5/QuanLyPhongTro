@@ -1,10 +1,12 @@
 package com.quanlyphongtro.service;
 
+import com.quanlyphongtro.dto.PeriodChart;
 import com.quanlyphongtro.entity.*;
 import com.quanlyphongtro.enums.Role;
 import com.quanlyphongtro.repository.*;
 import java.math.BigDecimal;
 import java.time.*;
+import java.time.format.DateTimeFormatter;
 import java.util.*;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -32,7 +34,7 @@ public class PlatformDashboard {
 
   public record Report(List<Member> members, Map<String,Long> counts, List<ServiceOrder> orders,
       List<ServiceCoupon> coupons, List<Ad> ads, BigDecimal today, BigDecimal month, BigDecimal year,
-      BigDecimal total, BigDecimal review) {}
+      BigDecimal total, BigDecimal review, long reviewCount, PeriodChart revenue) {}
 
   public Member member(Long id) {
     return member(access.role(id, Role.LANDLORD));
@@ -50,6 +52,15 @@ public class PlatformDashboard {
   public List<ServiceOrder> history(Long id) {
     access.role(id, Role.LANDLORD);
     return orders.findByOwnerIdOrderByIdDesc(id);
+  }
+
+  public List<ServiceOrder> adminOrders(Long id) {
+    access.role(id, Role.ADMIN);
+    return orders.findAllByOrderByIdDesc();
+  }
+
+  public PeriodChart adminRevenue(Long id) {
+    return revenue(adminOrders(id), LocalDate.now(clock));
   }
 
   public record Month(String period, BigDecimal rentPaid, BigDecimal feesPaid, BigDecimal outstanding) {
@@ -95,9 +106,13 @@ public class PlatformDashboard {
     var date = LocalDate.now(clock);
     BigDecimal today = BigDecimal.ZERO, month = BigDecimal.ZERO, year = BigDecimal.ZERO,
         total = BigDecimal.ZERO, review = BigDecimal.ZERO;
+    long reviewCount = 0;
     for (var o : all) {
-      if ("REVIEW".equals(o.getState())) review = review.add(o.getAmount());
-      if (!"PAID".equals(o.getState())) continue;
+      if ("REVIEW".equals(o.getState())) {
+        review = review.add(o.getAmount());
+        reviewCount++;
+      }
+      if (!"PAID".equals(o.getState()) || o.getProcessedAt() == null) continue;
       var paid = LocalDate.ofInstant(o.getProcessedAt(), clock.getZone());
       total = total.add(o.getAmount());
       if (paid.getYear() != date.getYear()) continue;
@@ -106,6 +121,30 @@ public class PlatformDashboard {
       month = month.add(o.getAmount());
       if (paid.equals(date)) today = today.add(o.getAmount());
     }
-    return new Report(members, counts, all, coupons.findAll(), ads, today, month, year, total, review);
+    return new Report(members, counts, all, coupons.findAll(), ads, today, month, year, total, review,
+        reviewCount, revenue(all, date));
+  }
+
+  private PeriodChart revenue(List<ServiceOrder> orders, LocalDate date) {
+    var endingMonth = YearMonth.from(date);
+    var startingMonth = endingMonth.minusMonths(5);
+    var subscriptions = new HashMap<YearMonth, BigDecimal>();
+    var advertising = new HashMap<YearMonth, BigDecimal>();
+    for (var order : orders) {
+      if (!"PAID".equals(order.getState()) || order.getProcessedAt() == null) continue;
+      var paid = LocalDate.ofInstant(order.getProcessedAt(), clock.getZone());
+      if (paid.isBefore(startingMonth.atDay(1)) || paid.isAfter(date)) continue;
+      var fees = order.getRoomId() == null ? subscriptions : advertising;
+      fees.merge(YearMonth.from(paid), order.getAmount(), BigDecimal::add);
+    }
+    var points = new ArrayList<PeriodChart.Point>();
+    var shortMonth = DateTimeFormatter.ofPattern("MM/yy");
+    var fullMonth = DateTimeFormatter.ofPattern("MM/yyyy");
+    for (var period = startingMonth; !period.isAfter(endingMonth); period = period.plusMonths(1)) {
+      var through = period.equals(endingMonth) ? date : period.atEndOfMonth();
+      points.add(new PeriodChart.Point(shortMonth.format(period), fullMonth.format(period), period.atDay(1), through,
+          subscriptions.getOrDefault(period, BigDecimal.ZERO), advertising.getOrDefault(period, BigDecimal.ZERO)));
+    }
+    return new PeriodChart(List.copyOf(points), true);
   }
 }

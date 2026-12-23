@@ -19,6 +19,7 @@ public class ViewMapper {
     return new RoomCard(
         r.getId(),
         l.getId(),
+        r.getCode(),
         l.getTitle(),
         l.getDescription(),
         r.getCategory().getName(),
@@ -79,6 +80,7 @@ public class ViewMapper {
         t.getPlannedStartDate(),
         t.getActualStartDate(),
         t.getEndDate(),
+        t.getContractEndDate(),
         t.getMonthlyRentSnapshot(),
         t.getRoomAddressSnapshot(),
         deposits.findByTenancyId(t.getId()).map(d -> d.getStatus().name()).orElse(null),

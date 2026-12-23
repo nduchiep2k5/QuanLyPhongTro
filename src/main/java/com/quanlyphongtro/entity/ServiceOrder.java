@@ -28,4 +28,8 @@ public class ServiceOrder extends BaseEntity {
   private String resultCode;
   private Instant processedAt;
   private String resolution;
+
+  public String stateAt(Instant now) {
+    return "PENDING".equals(state) && !expiresAt.isAfter(now) ? "EXPIRED" : state;
+  }
 }

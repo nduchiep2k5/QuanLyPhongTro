@@ -29,6 +29,8 @@
 </p>
 <p th:if="${r.actualStartDate != null}" th:text="${'Ngày nhận: ' + r.actualStartDate + (r.endDate != null ? ' · Kết thúc: ' + r.endDate : '')}">
 </p>
+<p th:if="${r.contractEndDate != null and r.status == 'ACTIVE'}"
+   th:text="${(r.contractEndDate.isBefore(today) ? 'Hợp đồng đã hết hạn vào ' : 'Hợp đồng có hiệu lực đến hết ') + #temporals.format(r.contractEndDate, 'dd/MM/yyyy')}"></p>
 <p th:if="${r.depositStatus != null}"><a th:href="${owner} ? @{/landlord/deposits} : @{/tenant/deposits}" th:text="${'Cọc · ' + @labels.get(r.depositStatus)}"></a></p>
 <div class="actions">
 <a class="button secondary" th:if="${owner}" th:href="@{/landlord/tenancies/{id}/contract(id=${r.id})}">Hợp đồng</a>

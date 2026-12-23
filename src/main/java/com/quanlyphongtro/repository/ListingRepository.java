@@ -12,4 +12,6 @@ public interface ListingRepository
   List<Listing> findByRoomLandlordIdOrderByCreatedAtDesc(Long id);
 
   List<Listing> findAllByOrderByCreatedAtDesc();
+
+  List<Listing> findByModerationStatus(ListingStatus status);
 }

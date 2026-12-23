@@ -94,7 +94,7 @@ public class ListingService {
           }
         });
     r.setCategory(category);
-    r.setCode(f.getCode().trim());
+    if (r.getId() == null) r.setCode(nextRoomCode());
     r.setProvince(f.getProvince().trim());
     r.setWard(f.getWard().trim());
     r.setAddressLine(f.getAddressLine().trim());
@@ -144,6 +144,14 @@ public class ListingService {
       images.save(im);
     }
     return r.getId();
+  }
+
+  private String nextRoomCode() {
+    String code;
+    do {
+      code = String.format(Locale.ROOT, "PT-%06d", rooms.nextRoomCodeNumber());
+    } while (rooms.existsByCodeIgnoreCase(code));
+    return code;
   }
 
   public void action(Long roomId, Long owner, String action) {

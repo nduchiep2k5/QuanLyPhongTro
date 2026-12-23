@@ -1,6 +1,7 @@
 package com.quanlyphongtro.controller;
 
 import com.quanlyphongtro.service.*;
+import com.quanlyphongtro.enums.Role;
 import java.util.TreeSet;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.*;
@@ -37,8 +38,24 @@ public class TransferController {
   @GetMapping("/tenant/transfers")
   String tenant(Authentication a, Model m) {
     m.addAttribute("owner", false);
+    m.addAttribute("accounts", payouts.mine(actor(a), Role.TENANT));
+    m.addAttribute("banks", new TreeSet<>(VietQr.BANKS.keySet()));
     m.addAttribute("history", service.history(actor(a), false));
     return "payments/transfers";
+  }
+
+  @PostMapping("/tenant/transfers/accounts")
+  String registerTenant(Authentication a, @RequestParam String bank, @RequestParam String number,
+      @RequestParam String holder, @RequestParam String password, RedirectAttributes flash) {
+    payouts.register(actor(a), Role.TENANT, bank, number, holder, password);
+    flash.addFlashAttribute("success", "Đã gửi thông tin để quản trị viên đối chiếu.");
+    return "redirect:/tenant/transfers";
+  }
+
+  @PostMapping("/tenant/transfers/accounts/{id}/prefer")
+  String preferTenant(Authentication a, @PathVariable Long id, @RequestParam String password) {
+    payouts.prefer(actor(a), Role.TENANT, id, password);
+    return "redirect:/tenant/transfers";
   }
 
   @PostMapping("/landlord/transfers/accounts")
@@ -57,9 +74,12 @@ public class TransferController {
 
   @PostMapping("/admin/services/accounts/{id}")
   String review(Authentication a, @PathVariable Long id, @RequestParam boolean approved,
-      @RequestParam String note) {
+      @RequestParam String note, @RequestParam(required = false) ReviewAge bankAge,
+      @ModelAttribute ServiceOrderFilter filter, RedirectAttributes redirect) {
     payouts.review(actor(a), id, approved, note);
-    return "redirect:/admin/services";
+    if (bankAge != null) redirect.addAttribute("bankAge", bankAge);
+    filter.retain(redirect);
+    return bankAge != null ? "redirect:/admin/services#bank-queue" : "redirect:/admin/services";
   }
 
   @PostMapping("/tenant/transfers/{kind:bill|deposit}/{id}")

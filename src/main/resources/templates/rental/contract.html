@@ -17,6 +17,7 @@
 <p th:if="${!contractPage.owner and contractPage.eligible}">Hồ sơ này chưa có hợp đồng. Chủ trọ có thể tạo bản nháp để hai bên cùng xem.</p>
 <p th:if="${!contractPage.eligible}">Chỉ lập hợp đồng cho hồ sơ còn hiệu lực. Nếu có yêu cầu cọc, hãy hoàn tất thanh toán trước.</p>
 <form th:if="${contractPage.owner and contractPage.eligible}" th:action="@{/landlord/tenancies/{id}/contract/draft(id=${contractPage.tenancyId})}" method="post">
+<label>Ngày hết hạn hợp đồng<input type="date" name="termEndDate"></label>
 <button>Tạo bản nháp từ hồ sơ thuê</button>
 </form>
 </article>
@@ -46,12 +47,15 @@
 <a class="button secondary" th:if="${contractPage.current.fullySigned() and !contractPage.owner}" th:href="@{/tenant/tenancies/{id}/contract/versions/{version}/download(id=${contractPage.tenancyId},version=${contractPage.current.number})}">Tải PDF hợp đồng đã xác nhận</a>
 </article>
 
-<article class="panel" th:if="${contractPage.owner and contractPage.eligible}">
+<article class="panel" th:if="${contractPage.owner and contractPage.eligible and !contractPage.renewalPending()}">
 <h2>Tạo phiên bản mới</h2>
 <p>Không sửa bản cũ. Lưu nội dung khác sẽ tạo phiên bản mới, giữ nguyên lịch sử và yêu cầu cả hai bên xác nhận lại.</p>
 <form th:action="@{/landlord/tenancies/{id}/contract/revisions(id=${contractPage.tenancyId})}" th:object="${draftForm}" method="post">
 <label>Nội dung hợp đồng<textarea th:field="*{content}" rows="20" maxlength="50000" required></textarea></label>
 <small class="field-error" th:if="${#fields.hasErrors('content')}" th:errors="*{content}"></small>
+<label th:if="${contractPage.contractEndDate == null}">Ngày hết hạn hợp đồng
+  <input type="date" th:field="*{termEndDate}">
+</label>
 <button>Lưu thành phiên bản mới</button>
 </form>
 </article>
@@ -75,6 +79,53 @@
 <label class="check"><input type="checkbox" th:field="*{confirmed}" required> Tôi đã đọc phiên bản này, kiểm tra mã băm và đồng ý xác nhận.</label>
 <button>Xác nhận hợp đồng phiên bản hiện tại</button>
 </form>
+</article>
+
+<article class="panel" th:if="${contractPage.contractEndDate != null}">
+<h2>Thời hạn và gia hạn</h2>
+<p th:text="${'Hợp đồng hiện tại có hiệu lực đến hết ' + #temporals.format(contractPage.contractEndDate, 'dd/MM/yyyy')}"></p>
+<form th:if="${!contractPage.owner and contractPage.tenancyStatus == 'ACTIVE'
+              and contractPage.current.fullySigned() and !contractPage.renewalPending()}"
+      th:action="@{/tenant/tenancies/{id}/contract/renewals(id=${contractPage.tenancyId})}" method="post">
+  <label>Ngày hết hạn mới
+    <input type="date" name="endsOn" th:min="${#temporals.format(contractPage.contractEndDate.plusDays(1), 'yyyy-MM-dd')}" required>
+  </label>
+  <button>Gửi yêu cầu gia hạn</button>
+</form>
+<section th:each="r : ${contractPage.renewals}">
+  <h3 th:text="${'Gia hạn từ ' + #temporals.format(r.startsOn, 'dd/MM/yyyy') + ' đến hết ' + #temporals.format(r.endsOn, 'dd/MM/yyyy')}"></h3>
+  <p th:switch="${r.state}">
+    <span th:case="'REQUESTED'">Chờ chủ trọ phản hồi</span>
+    <span th:case="'SIGNING'">Chờ hai bên xác nhận phụ lục</span>
+    <span th:case="'SIGNED'">Đã xác nhận</span>
+    <span th:case="'REJECTED'">Yêu cầu đã đóng</span>
+  </p>
+  <p th:if="${r.monthlyRent != null}" th:text="${'Giá thuê ' + @labels.money(r.monthlyRent) + '/tháng'}"></p>
+  <p th:if="${r.agreedDeposit != null}" th:text="${'Mức cọc ' + @labels.money(r.agreedDeposit)}"></p>
+  <p th:if="${r.response}" th:text="${r.response}"></p>
+  <div th:if="${contractPage.owner and contractPage.tenancyStatus == 'ACTIVE' and r.state == 'REQUESTED'}">
+    <form th:action="@{/landlord/tenancies/{id}/contract/renewals/{rid}(id=${contractPage.tenancyId},rid=${r.id})}" method="post">
+      <input type="hidden" name="approve" value="true">
+      <label>Giá thuê mới (₫/tháng)
+        <input type="number" name="monthlyRent" min="0" step="0.01" placeholder="Để trống nếu giữ giá hiện tại">
+      </label>
+      <label>Mức cọc mới (₫)
+        <input type="number" name="agreedDeposit" min="0" step="0.01" placeholder="Để trống nếu giữ mức cọc">
+      </label>
+      <button>Tạo phụ lục gia hạn</button>
+    </form>
+    <form th:action="@{/landlord/tenancies/{id}/contract/renewals/{rid}(id=${contractPage.tenancyId},rid=${r.id})}" method="post">
+      <input type="hidden" name="approve" value="false">
+      <label>Lý do từ chối<input name="reason" maxlength="1000" required></label>
+      <button class="secondary">Từ chối gia hạn</button>
+    </form>
+  </div>
+  <form th:if="${!contractPage.owner and contractPage.tenancyStatus == 'ACTIVE' and (r.state == 'REQUESTED' or r.state == 'SIGNING')}"
+        th:action="@{/tenant/tenancies/{id}/contract/renewals/{rid}/withdraw(id=${contractPage.tenancyId},rid=${r.id})}" method="post">
+    <label>Lý do rút yêu cầu<input name="reason" maxlength="1000" required></label>
+    <button class="secondary">Rút yêu cầu gia hạn</button>
+  </form>
+</section>
 </article>
 
 <details class="panel" th:each="v : ${contractPage.history}" th:if="${v.number != contractPage.current.number}">

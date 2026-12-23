@@ -34,6 +34,8 @@ public class VnPayPaymentService {
   private static final String SANDBOX_URL = "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html";
   private static final ZoneId ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
   private static final DateTimeFormatter VNPAY_DATE = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
+  private static final DateTimeFormatter DISPLAY_DATE =
+      DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss").withZone(ZONE);
   private static final BigDecimal VNPAY_UNIT = new BigDecimal("100");
 
   private final BillingStatementRepository statements;
@@ -70,7 +72,9 @@ public class VnPayPaymentService {
       String responseCode,
       String transactionStatus,
       Instant createdAt,
-      Instant completedAt) {}
+      Instant completedAt,
+      String expiresAtDisplay,
+      boolean active) {}
 
   public record ReturnView(Long statementId, boolean verified, String status, String message) {}
 
@@ -101,7 +105,11 @@ public class VnPayPaymentService {
     var pending = attempts.findTopByStatementIdAndStatusOrderByCreatedAtDesc(
         statementId, VnPayAttemptStatus.PENDING);
     if (pending.isPresent() && pending.get().getExpiresAt().isAfter(now))
-      throw new BusinessException("Đang có giao dịch VNPAY chờ xác nhận cho bảng kê này.");
+      throw new BusinessException(
+          "Bảng kê đang có lần thanh toán VNPAY còn hiệu lực đến "
+              + displayTime(pending.get().getExpiresAt())
+              + ". Nếu đã đóng trang VNPAY, hãy tải lại bảng kê sau thời điểm này để thanh toán lại. "
+              + "Nếu đã xác nhận thanh toán ở ngân hàng, vui lòng chờ IPN và không thanh toán thêm.");
     pending.ifPresent(attempt -> {
       attempt.setStatus(VnPayAttemptStatus.EXPIRED);
       attempt.setCompletedAt(now);
@@ -264,12 +272,19 @@ public class VnPayPaymentService {
     access.role(actorId, role);
     if (role == Role.LANDLORD) access.owner(statement.getTenancy().getRoom(), actorId);
     else requireTenant(statement, actorId);
+    Instant now = clock.instant();
     return attempts.findByStatementIdOrderByCreatedAtDesc(statementId).stream()
         .map(attempt -> new PaymentAttemptView(
             attempt.getReference(), attempt.getAmount(), attempt.getStatus(),
             attempt.getVnpTransactionNo(), attempt.getResponseCode(), attempt.getTransactionStatus(),
-            attempt.getCreatedAt(), attempt.getCompletedAt()))
+            attempt.getCreatedAt(), attempt.getCompletedAt(),
+            displayTime(attempt.getExpiresAt()),
+            attempt.getStatus() == VnPayAttemptStatus.PENDING && attempt.getExpiresAt().isAfter(now)))
         .toList();
+  }
+
+  private String displayTime(Instant instant) {
+    return DISPLAY_DATE.format(instant);
   }
 
   private Map<String, String> singleVnPayValues(MultiValueMap<String, String> input) {

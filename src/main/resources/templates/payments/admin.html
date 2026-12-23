@@ -14,15 +14,44 @@
     <div>Tháng này<strong th:text="${@labels.money(report.month)}"></strong></div>
     <div>Năm nay<strong th:text="${@labels.money(report.year)}"></strong></div>
     <div>Tổng cộng<strong th:text="${@labels.money(report.total)}"></strong></div>
-    <div>Chờ đối soát<strong th:text="${@labels.money(report.review)}"></strong></div>
+    <a class="report-review-link" th:href="@{/admin/services(orderStatus='REVIEW',bankAge=${bankAge})} + '#service-orders'">
+      Chờ đối soát
+      <strong th:text="${@labels.money(report.review)}"></strong>
+      <span th:text="|${report.reviewCount} đơn cần xử lý|"></span>
+    </a>
   </div>
 </section>
-<section class="panel">
+<div class="report-panels">
+  <section class="panel">
+    <h2>Phí dịch vụ đã thu</h2>
+    <p class="muted">6 tháng gần nhất theo ngày kích hoạt đơn VNPAY Sandbox.</p>
+    <th:block th:replace="~{admin/charts :: periods(${report.revenue}, 'Gói quản lý', 'Quảng bá', true)}"></th:block>
+    <a class="button secondary small" th:href="@{/admin/services/revenue.csv}"
+       th:text="|Xuất phí theo tháng CSV (${report.revenue.points.size()} dòng)|"></a>
+  </section>
+  <section class="panel">
+    <h2>Tài khoản ngân hàng chờ xác minh</h2>
+    <p class="muted" th:if="${bankQueue.total > 0}" th:text="|${bankQueue.total} hồ sơ đang chờ · Chọn nhóm để mở danh sách|"></p>
+    <th:block th:replace="~{admin/charts :: queue(${bankQueue}, true)}"></th:block>
+  </section>
+</div>
+<section class="panel" id="bank-queue">
   <h2>Xác minh tài khoản ngân hàng</h2>
-  <p th:if="${banks.isEmpty()}">Không có yêu cầu chờ duyệt.</p>
+  <div class="actions">
+    <a class="button secondary small" th:href="@{/admin/services/banks/waiting.csv(bankAge=${bankAge})}"
+       th:text="|Xuất hồ sơ chờ CSV (${banks.size()} dòng)|"></a>
+  </div>
+  <div class="notice" th:if="${bankAge != null}">
+    <span th:text="|Thời gian chờ ${bankAge.label()}|"></span>
+    <a th:href="@{/admin/services(orderStatus=${orderFilter.status()},orderFrom=${orderFilter.orderFrom},orderTo=${orderFilter.orderTo})} + '#bank-queue'">Xem tất cả hồ sơ chờ</a>
+  </div>
+  <p th:if="${banks.isEmpty()}" th:text="${bankAge == null ? 'Không có yêu cầu chờ duyệt.' : 'Không có hồ sơ chờ trong nhóm này.'}"></p>
   <form th:each="r : ${banks}" method="post" th:action="@{/admin/services/accounts/{id}(id=${r.bank.id})}" data-confirm="Đã đối chiếu tên, số tài khoản và quyền sở hữu qua kênh độc lập?">
+    <input th:if="${bankAge != null}" type="hidden" name="bankAge" th:value="${bankAge}">
+    <th:block th:replace="~{payments/orders :: order-filter-fields(${orderFilter})}"></th:block>
     <strong th:text="${r.name + ' · ' + r.email}"></strong>
     <p th:text="${'#' + r.bank.id + ' · ' + r.bank.bank + ' · ' + r.bank.accountNumber + ' · ' + r.bank.holder}"></p>
+    <p class="muted" th:text="|Gửi lúc ${@labels.time(r.bank.createdAt)}|"></p>
     <label>Ghi chú đối chiếu hoặc lý do từ chối<input name="note" required maxlength="255"></label>
     <button name="approved" value="true">Xác nhận đã đối chiếu</button>
     <button class="secondary" name="approved" value="false">Từ chối</button>
