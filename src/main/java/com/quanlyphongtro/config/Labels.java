@@ -46,6 +46,7 @@ public class Labels {
           Map.entry("EXPIRED", "Hết hạn chờ thanh toán"),
           Map.entry("DUPLICATE", "Đã có thanh toán trước đó"),
           Map.entry("VNPAY", "VNPAY Sandbox"),
+          Map.entry("VIETQR", "Chuyển khoản VietQR"),
           Map.entry("CASH", "Tiền mặt"),
           Map.entry("VISIBLE", "Đang hiển thị"),
           Map.entry("HIDDEN", "Đã ẩn"),
